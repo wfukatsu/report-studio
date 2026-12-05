@@ -55,6 +55,11 @@ public final class ApiRoutes {
                 Exception.class,
                 (e, ctx) -> {
                     String correlationId = CorrelationId.generate();
+                    if (e instanceof TokenScope.InsufficientScopeException ise) {
+                        ApiError.respond(
+                                ctx, 403, "INSUFFICIENT_SCOPE", ise.getMessage(), correlationId);
+                        return;
+                    }
                     if (e instanceof io.javalin.http.HttpResponseException hre) {
                         ApiError.respond(
                                 ctx,
@@ -74,9 +79,10 @@ public final class ApiRoutes {
                             ctx, 500, "INTERNAL_ERROR", "Internal server error", correlationId);
                 });
 
-        // Security response headers
+        // Security response headers + MDC cleanup
         config.routes.after(
                 ctx -> {
+                    org.slf4j.MDC.remove("actorToken");
                     ctx.header("X-Content-Type-Options", "nosniff");
                     ctx.header("X-Frame-Options", "DENY");
                     ctx.header("Referrer-Policy", "no-referrer");
@@ -126,6 +132,18 @@ public final class ApiRoutes {
                     ctx.attribute("principal", principal);
                     if (principal.isAnonymous()) {
                         throw new io.javalin.http.UnauthorizedResponse("Authentication required");
+                    }
+                    String actorToken = ctx.attribute("actorToken");
+                    if (actorToken != null && !actorToken.isBlank()) {
+                        org.slf4j.MDC.put("actorToken", actorToken);
+                    }
+                    java.util.Set<String> tokenScopes = ctx.attribute("tokenScopes");
+                    if (tokenScopes != null) {
+                        String missing =
+                                TokenScope.missingScope(ctx.method().name(), path, tokenScopes);
+                        if (missing != null) {
+                            throw new TokenScope.InsufficientScopeException(missing);
+                        }
                     }
                 });
 

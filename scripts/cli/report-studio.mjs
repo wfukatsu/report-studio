@@ -80,24 +80,49 @@ async function cmdLogin() {
 
 // ── Personal Access Tokens (#195) ────────────────────────────────────────────
 
+const TOKEN_SCOPE_PRESETS = {
+  standard: [
+    'templates:read', 'templates:write', 'templates:delete',
+    'render:execute', 'responses:write', 'db:read', 'db:write',
+  ],
+  'ai-edit': [
+    'templates:read', 'templates:write', 'render:execute', 'responses:write', 'db:read',
+  ],
+  readonly: [
+    'templates:read', 'render:execute', 'db:read',
+  ],
+}
+
 async function cmdTokensList() {
   const res = await api('GET', '/api/v1/auth/tokens')
   const tokens = res.tokens || []
   if (JSON_OUT) return printJson(tokens)
   if (tokens.length === 0) return out('APIトークンがありません。')
-  out(pad('ID', 20) + pad('ラベル', 20) + pad('プレビュー', 16) + '最終利用')
+  out(pad('ID', 20) + pad('ラベル', 20) + pad('プレビュー', 16) + pad('スコープ', 12) + '最終利用')
   for (const t of tokens) {
+    const scopeSummary = Array.isArray(t.scopes) ? `${t.scopes.length} scopes` : 'all'
     out(pad((t.id || '').slice(0, 18), 20) + pad(t.label ?? '', 20) + pad(t.preview ?? '', 16)
-      + (t.lastUsedAt ? new Date(t.lastUsedAt).toISOString() : '未使用'))
+      + pad(scopeSummary, 12) + (t.lastUsedAt ? new Date(t.lastUsedAt).toISOString() : '未使用'))
   }
 }
 
 async function cmdTokenCreate() {
   const label = flags.label && flags.label !== true ? String(flags.label) : ''
-  const res = await api('POST', '/api/v1/auth/tokens', { body: { label } })
+  const body = { label }
+  const scopesArg = flagValue(flags, 'scopes')
+  const presetArg = flagValue(flags, 'preset')
+  if (scopesArg) {
+    body.scopes = String(scopesArg).split(',').map((s) => s.trim()).filter(Boolean)
+  } else if (presetArg) {
+    const preset = TOKEN_SCOPE_PRESETS[presetArg]
+    if (!preset) die(`不明なプリセット: ${presetArg}（使用可能: standard, ai-edit, readonly）`)
+    body.scopes = preset
+  }
+  const res = await api('POST', '/api/v1/auth/tokens', { body })
   if (JSON_OUT) return printJson(res)
   out(`✓ トークンを発行しました（この値は再表示されません）:`)
   out(`  ${res.token}`)
+  if (Array.isArray(res.scopes)) out(`  スコープ: ${res.scopes.join(', ')}`)
   out(`  保存例: report-studio login --token ${res.token}`)
 }
 
@@ -810,7 +835,7 @@ function printHelp() {
   login --token <t>           APIトークンで認証（$REPORT_STUDIO_TOKEN でも可）
   whoami                      現在のユーザーを表示
   tokens list                 APIトークン一覧
-  tokens create               APIトークン発行  --label <用途>
+  tokens create               APIトークン発行  --label <用途> [--preset standard|ai-edit|readonly] [--scopes a,b]
   tokens revoke <id>          APIトークン失効
 
 テンプレート:

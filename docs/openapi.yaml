@@ -254,9 +254,11 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
     post:
       tags: [tokens]
-      summary: Create a PAT (plaintext returned once)
+      summary: Create a scoped PAT (plaintext returned once)
+      description: Optional body fields `label`, `expiresInDays`, and `scopes` (`templates:read`, `templates:write`, `templates:delete`, `render:execute`, `responses:write`, `db:read`, `db:write`).
       responses:
         '201': { description: Created }
+        '400': { description: Invalid scope or JSON }
         '401': { $ref: '#/components/responses/Unauthorized' }
   /api/v1/auth/tokens/{id}:
     parameters: [{ $ref: '#/components/parameters/Id' }]

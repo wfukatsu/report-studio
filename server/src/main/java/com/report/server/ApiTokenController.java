@@ -112,11 +112,34 @@ public final class ApiTokenController {
         }
         String label = "";
         long expiresInDays = 0;
+        List<String> scopes = TokenScope.ALL_SCOPES;
         try {
             if (ctx.body() != null && !ctx.body().isBlank()) {
                 JsonNode body = MAPPER.readTree(ctx.body());
                 label = body.path("label").asText("").strip();
                 expiresInDays = body.path("expiresInDays").asLong(0);
+                if (body.has("scopes") && !body.get("scopes").isNull()) {
+                    JsonNode scopesNode = body.get("scopes");
+                    if (!scopesNode.isArray()) {
+                        ApiError.respond(
+                                ctx,
+                                HttpStatus.BAD_REQUEST,
+                                "VALIDATION_ERROR",
+                                "scopes must be an array of scope strings");
+                        return;
+                    }
+                    List<String> requested = new ArrayList<>();
+                    for (JsonNode item : scopesNode) {
+                        requested.add(item.asText(""));
+                    }
+                    try {
+                        scopes = TokenScope.validateRequested(requested);
+                    } catch (IllegalArgumentException e) {
+                        ApiError.respond(
+                                ctx, HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", e.getMessage());
+                        return;
+                    }
+                }
             }
         } catch (Exception e) {
             ApiError.respond(ctx, HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Invalid JSON");
@@ -178,6 +201,8 @@ public final class ApiTokenController {
         rec.put("createdAt", now);
         rec.put("lastUsedAt", 0L);
         rec.put("expiresAt", expiresAt);
+        var scopesArr = rec.putArray("scopes");
+        for (String s : scopes) scopesArr.add(s);
         try {
             tokenRepo.put(hash, MAPPER.writeValueAsString(rec), principal.userId());
         } catch (Exception e) {
@@ -197,6 +222,7 @@ public final class ApiTokenController {
         out.put("preview", preview);
         out.put("createdAt", now);
         out.put("expiresAt", expiresAt);
+        out.put("scopes", scopes);
         ctx.status(HttpStatus.CREATED);
         ctx.json(out);
         log.info(
@@ -238,6 +264,7 @@ public final class ApiTokenController {
                 m.put("createdAt", n.path("createdAt").asLong());
                 m.put("lastUsedAt", n.path("lastUsedAt").asLong());
                 m.put("expiresAt", n.path("expiresAt").asLong(0));
+                m.put("scopes", extractScopes(n));
                 items.add(m);
             } catch (Exception ignored) {
                 /* skip */
@@ -333,7 +360,25 @@ public final class ApiTokenController {
 
         touchLastUsed(hash, rec);
         UserRecord user = userOpt.get();
+        ctx.attribute("tokenScopes", java.util.Set.copyOf(extractScopes(rec)));
+        String tokenLabel = rec.path("label").asText("").strip();
+        String actorToken = tokenLabel.isEmpty() ? rec.path("preview").asText("pat") : tokenLabel;
+        ctx.attribute("actorToken", actorToken);
         return new Principal(user.userId(), user.displayName(), user.roles(), user.provider());
+    }
+
+    /** Legacy tokens stored without a scopes array inherit all non-admin scopes. */
+    private static List<String> extractScopes(JsonNode rec) {
+        JsonNode scopesNode = rec.get("scopes");
+        if (scopesNode == null || !scopesNode.isArray() || scopesNode.isEmpty()) {
+            return TokenScope.ALL_SCOPES;
+        }
+        List<String> out = new ArrayList<>();
+        for (JsonNode item : scopesNode) {
+            String s = item.asText("").trim();
+            if (TokenScope.VALID_SCOPES.contains(s)) out.add(s);
+        }
+        return out.isEmpty() ? TokenScope.ALL_SCOPES : out;
     }
 
     private void touchLastUsed(String hash, JsonNode rec) {
