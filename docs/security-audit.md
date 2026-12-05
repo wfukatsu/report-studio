@@ -56,3 +56,13 @@
 - **OIDC レビューでの堅牢化**（#501、H1–H5 を修正）: 明示的なアカウント連携フロー（`/oidc/login?link=1`、ローカルセッションからのみ）、
   state Cookie（HttpOnly / SameSite=Lax / path 限定）と保留フロー上限・`/oidc/login` の IP 単位レート制限、
   JWKS 取得のタイムアウト / リトライ / 障害耐性の明示設定、`AUTH_MODE=oidc`/`both` の fail-closed 起動。
+
+### その後の状況（2026-12、v1.1.1 / #555）
+
+アーキテクチャレビュー Phase 1（#552）および依存関係更新で以下を強化済み:
+
+- **保護名前空間・所有権認可**: `BindingResolveController` / `BindingQueryExecutor` で `SystemNamespaces.isProtected` を強制し、`report_studio` 等のシステムテーブル読み取りを遮断。PDF / サムネイル / バージョン / 一括生成 / ジョブ / 汎用 JSON エンドポイントに所有権・テンプレート一致チェックを追加。
+- **セッション・キャッシュ即時失効**: `AdminUserController` によるユーザー削除・ロール変更・パスワードリセット時に、既存の Cookie セッション（`AuthController`）および OIDC Bearer キャッシュ（`OidcController`）を即時失効。最後の admin 降格ガードを追加。
+- **CORS / CSRF / 認証境界**: 非 localhost の `ALLOWED_ORIGIN` 設定時は `localhost:5173-5200` の無条件許可を自動停止し、CORS と CSRF のオリジン判定を `AppConfig.isAllowedOrigin` に統一。`Authorization: Bearer` ヘッダ付きリクエストでの Cookie フォールバックを遮断。
+- **リバースプロキシ・Docker 強化**: `TRUSTED_PROXIES`（`ClientIp`）による信頼プロキシ配下の実クライアント IP 解決を導入。`docker-compose.yml` の `ADMIN_PASSWORD` を既定空文字へ変更し再起動ごとのリセットを防止、`docker/nginx.conf` に `server_tokens off`・`client_max_body_size 5m`・SPA セキュリティヘッダを追加。
+- **本番依存の脆弱性解消**: `dompurify` 3.5.1 / `react-router` 8.5.3 / `zod` 4.6.7 へ更新し、`npm audit --omit=dev --audit-level=high` は 0 件を維持。
