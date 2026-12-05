@@ -334,6 +334,18 @@ export function applyOps(definition, ops, resolveRef = (ref) => ({ ok: true, id:
         break
       }
 
+      case 'resizeElement': {
+        const found = resolve(op.elementId, at)
+        if (!found) break
+        const el = found.element
+        const before = `${el.size.width}x${el.size.height}`
+        if (op.width !== undefined) el.size.width = Number(op.width)
+        if (op.height !== undefined) el.size.height = Number(op.height)
+        const after = `${el.size.width}x${el.size.height}`
+        if (before !== after) diff.push(`~ ${op.elementId} size ${before} → ${after}`)
+        break
+      }
+
       case 'addPage': {
         const preset = PAPER_PRESETS[op.preset ?? 'A4P']
         if (!preset) {

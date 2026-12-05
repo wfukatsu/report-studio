@@ -528,6 +528,54 @@ class TemplateControllerTest {
         verify(repo, never()).delete(anyString());
     }
 
+    @Test
+    void put_returns409WhenIfMatchConflictsWithStoredUpdatedAt() throws Exception {
+        long storedTs = 1_700_000_000_000L;
+        String storedEnv =
+                MAPPER.createObjectNode()
+                        .put("id", "t1")
+                        .put("name", "Old")
+                        .put("created_at", 1_600_000_000_000L)
+                        .put("updated_at", storedTs)
+                        .set("definition", MAPPER.createObjectNode().put("id", "t1"))
+                        .toString();
+        when(ctx.pathParam("id")).thenReturn("t1");
+        when(repo.get("t1")).thenReturn(Optional.of(storedEnv));
+        when(ctx.header("If-Match")).thenReturn("\"2020-01-01T00:00:00Z\"");
+        when(ctx.body())
+                .thenReturn("{\"formatVersion\":2,\"definition\":{\"id\":\"t1\",\"pages\":[]}}");
+
+        controller.put(ctx);
+
+        verify(ctx).status(HttpStatus.CONFLICT);
+        verify(repo, never()).put(anyString(), anyString());
+    }
+
+    @Test
+    void put_succeedsWhenExpectedUpdatedAtMatches() throws Exception {
+        long storedTs = 1_700_000_000_000L;
+        String storedIso = java.time.Instant.ofEpochMilli(storedTs).toString();
+        String storedEnv =
+                MAPPER.createObjectNode()
+                        .put("id", "t1")
+                        .put("name", "Old")
+                        .put("created_at", 1_600_000_000_000L)
+                        .put("updated_at", storedTs)
+                        .set("definition", MAPPER.createObjectNode().put("id", "t1"))
+                        .toString();
+        when(ctx.pathParam("id")).thenReturn("t1");
+        when(repo.get("t1")).thenReturn(Optional.of(storedEnv));
+        when(ctx.body())
+                .thenReturn(
+                        "{\"formatVersion\":2,\"expectedUpdatedAt\":\""
+                                + storedIso
+                                + "\",\"definition\":{\"id\":\"t1\",\"pages\":[]}}");
+
+        controller.put(ctx);
+
+        verify(repo).put(eq("t1"), anyString());
+    }
+
     // ── buildDefaultDefinition ────────────────────────────────────────────────
 
     @Test

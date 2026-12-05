@@ -174,6 +174,34 @@ class VersionControllerTest {
     }
 
     @Test
+    void create_prunesExcessVersionsBeyondLimit() throws Exception {
+        var cappedCtrl = new VersionController(mockVersionRepo, mockDefinitionsRepo, 2);
+        String defJson = "{\"id\":\"t1\"}";
+        String envelope =
+                MAPPER.createObjectNode()
+                        .put("id", "t1")
+                        .put("name", "Test")
+                        .set("definition", MAPPER.readTree(defJson))
+                        .toString();
+        when(mockDefinitionsRepo.get("t1")).thenReturn(Optional.of(envelope));
+        when(mockVersionRepo.listVersions("t1"))
+                .thenReturn(
+                        List.of(
+                                new VersionController.V2VersionRepository.VersionMeta(
+                                        "v3", "t1", 3000L, null),
+                                new VersionController.V2VersionRepository.VersionMeta(
+                                        "v2", "t1", 2000L, null),
+                                new VersionController.V2VersionRepository.VersionMeta(
+                                        "v1", "t1", 1000L, null)));
+
+        cappedCtrl.create(ctx);
+
+        verify(mockVersionRepo).deleteVersion("v1");
+        verify(mockVersionRepo, never()).deleteVersion("v2");
+        verify(mockVersionRepo, never()).deleteVersion("v3");
+    }
+
+    @Test
     void restore_returns400ForInvalidTemplateId() throws Exception {
         when(ctx.pathParam("id")).thenReturn("bad id!");
 

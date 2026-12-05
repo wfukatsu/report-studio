@@ -221,7 +221,7 @@ public final class TemplateController {
         }
 
         // Preserve created_at, created_by, and visibility from existing envelope, and verify
-        // ownership
+        // ownership + optional optimistic lock (If-Match header or expectedUpdatedAt body field)
         long createdAt = System.currentTimeMillis();
         String createdBy = null;
         String visibility = "private";
@@ -234,6 +234,20 @@ public final class TemplateController {
             }
             try {
                 JsonNode existingEnvelope = MAPPER.readTree(stored.get());
+                String currentUpdatedAt = toIso(existingEnvelope.path("updated_at").asLong(0));
+                String expectedUpdatedAt = resolveExpectedUpdatedAt(ctx, root);
+                if (expectedUpdatedAt != null && !expectedUpdatedAt.equals(currentUpdatedAt)) {
+                    ApiError.respond(
+                            ctx,
+                            HttpStatus.CONFLICT,
+                            "VERSION_CONFLICT",
+                            "Template has been modified (expected updatedAt="
+                                    + expectedUpdatedAt
+                                    + ", current="
+                                    + currentUpdatedAt
+                                    + ")");
+                    return;
+                }
                 createdAt = existingEnvelope.path("created_at").asLong(createdAt);
                 String existing = existingEnvelope.path("created_by").asText(null);
                 if (existing != null && !existing.isBlank()) createdBy = existing;
@@ -514,7 +528,34 @@ public final class TemplateController {
         return name;
     }
 
-    private static ObjectNode buildEnvelope(
+    /**
+     * Extract an optional optimistic-locking version token from the {@code If-Match} header or the
+     * {@code expectedUpdatedAt} body field. Strips optional HTTP ETag quotes / weak prefix.
+     */
+    static String resolveExpectedUpdatedAt(Context ctx, JsonNode bodyRoot) {
+        String fromBody =
+                bodyRoot != null ? bodyRoot.path("expectedUpdatedAt").asText("").strip() : "";
+        if (!fromBody.isEmpty()) return fromBody;
+        String ifMatch = ctx.header("If-Match");
+        if (ifMatch == null || ifMatch.isBlank()) return null;
+        String s = ifMatch.strip();
+        if (s.startsWith("W/")) s = s.substring(2).strip();
+        if (s.length() >= 2 && s.startsWith("\"") && s.endsWith("\"")) {
+            s = s.substring(1, s.length() - 1).strip();
+        }
+        return s.isEmpty() || "*".equals(s) ? null : s;
+    }
+
+    static String resolveTemplateName(JsonNode definition) {
+        JsonNode meta = definition.path("metadata");
+        String name = meta.path("documentName").asText("").strip();
+        if (name.isEmpty()) name = meta.path("name").asText("").strip();
+        if (name.isEmpty()) name = DEFAULT_NAME;
+        if (name.length() > MAX_NAME_LENGTH) name = name.substring(0, MAX_NAME_LENGTH);
+        return name;
+    }
+
+    static ObjectNode buildEnvelope(
             String id, String name, long createdAt, long updatedAt, JsonNode definition) {
         ObjectNode env = MAPPER.createObjectNode();
         env.put("formatVersion", TemplateEnvelope.CURRENT_FORMAT_VERSION);
@@ -581,7 +622,7 @@ public final class TemplateController {
         return def;
     }
 
-    private static String toIso(long epochMilli) {
+    static String toIso(long epochMilli) {
         if (epochMilli == 0) return null;
         return Instant.ofEpochMilli(epochMilli).toString();
     }

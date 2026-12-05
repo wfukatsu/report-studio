@@ -31,19 +31,43 @@ public final class VersionController {
 
     private static final Logger log = LoggerFactory.getLogger(VersionController.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    static final int DEFAULT_MAX_VERSIONS = 50;
 
     private final V2VersionRepository versionRepo;
     private final JsonBlobRepository definitionsRepo;
+    private final int maxVersions;
 
     /** Production constructor — creates its own V2VersionRepository. */
     public VersionController(ScalarDbGateway gateway, JsonBlobRepository definitionsRepo) {
-        this(new V2VersionRepository(gateway), definitionsRepo);
+        this(new V2VersionRepository(gateway), definitionsRepo, resolveMaxVersions());
     }
 
     /** Package-private constructor for testing — accepts pre-built repository. */
     VersionController(V2VersionRepository versionRepo, JsonBlobRepository definitionsRepo) {
+        this(versionRepo, definitionsRepo, DEFAULT_MAX_VERSIONS);
+    }
+
+    /** Package-private constructor for testing retention limits. */
+    VersionController(
+            V2VersionRepository versionRepo, JsonBlobRepository definitionsRepo, int maxVersions) {
         this.versionRepo = versionRepo;
         this.definitionsRepo = definitionsRepo;
+        this.maxVersions = Math.max(1, maxVersions);
+    }
+
+    static int resolveMaxVersions() {
+        String raw = System.getenv("MAX_TEMPLATE_VERSIONS");
+        if (raw == null || raw.isBlank()) return DEFAULT_MAX_VERSIONS;
+        try {
+            int parsed = Integer.parseInt(raw.trim());
+            return parsed > 0 ? parsed : DEFAULT_MAX_VERSIONS;
+        } catch (NumberFormatException e) {
+            log.warn(
+                    "Invalid MAX_TEMPLATE_VERSIONS='{}', falling back to {}",
+                    raw,
+                    DEFAULT_MAX_VERSIONS);
+            return DEFAULT_MAX_VERSIONS;
+        }
     }
 
     /** Create the version table if it doesn't exist. Call once during wiring. */
@@ -98,16 +122,46 @@ public final class VersionController {
             return;
         }
 
-        String versionId = UUID.randomUUID().toString();
+        String versionId = createSnapshot(templateId, definition);
         long now = System.currentTimeMillis();
-        versionRepo.createVersion(
-                versionId, templateId, MAPPER.writeValueAsString(definition), now);
 
         V2VersionRepository.VersionMeta meta =
                 new V2VersionRepository.VersionMeta(versionId, templateId, now, null);
         ctx.status(HttpStatus.CREATED);
         ctx.contentType("application/json");
         ctx.result(MAPPER.writeValueAsString(toListItem(meta)));
+    }
+
+    /**
+     * Snapshots {@code definition} as a new version for {@code templateId} and prunes older
+     * versions beyond {@link #maxVersions}. Package-private so sibling controllers (e.g., {@link
+     * TemplateOpsController}) share the exact same snapshot + retention path.
+     */
+    String createSnapshot(String templateId, JsonNode definition) throws Exception {
+        String versionId = UUID.randomUUID().toString();
+        long now = System.currentTimeMillis();
+        versionRepo.createVersion(
+                versionId, templateId, MAPPER.writeValueAsString(definition), now);
+        pruneExcessVersions(templateId);
+        return versionId;
+    }
+
+    private void pruneExcessVersions(String templateId) {
+        try {
+            List<V2VersionRepository.VersionMeta> versions = versionRepo.listVersions(templateId);
+            if (versions == null || versions.size() <= maxVersions) return;
+            for (int i = maxVersions; i < versions.size(); i++) {
+                versionRepo.deleteVersion(versions.get(i).versionId());
+            }
+            log.info(
+                    "Pruned {} excess versions for template {} (limit={})",
+                    versions.size() - maxVersions,
+                    templateId,
+                    maxVersions);
+        } catch (Exception e) {
+            log.warn(
+                    "Failed to prune old versions for template {}: {}", templateId, e.getMessage());
+        }
     }
 
     /**
@@ -288,6 +342,25 @@ public final class VersionController {
             } catch (Exception e) {
                 throw new JsonBlobRepository.RepositoryException(
                         "Failed to get V2 version " + versionId, e);
+            }
+        }
+
+        void deleteVersion(String versionId) {
+            try {
+                Delete del =
+                        Delete.newBuilder()
+                                .namespace(NAMESPACE)
+                                .table(TABLE)
+                                .partitionKey(Key.ofText(COL_VERSION_ID, versionId))
+                                .build();
+                gateway.inTransaction(
+                        tx -> {
+                            tx.delete(del);
+                            return null;
+                        });
+            } catch (Exception e) {
+                throw new JsonBlobRepository.RepositoryException(
+                        "Failed to delete V2 version " + versionId, e);
             }
         }
 

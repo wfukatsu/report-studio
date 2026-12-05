@@ -59,6 +59,32 @@ export function resolveElementRef(config, templateId, ref, currentUpdatedAt) {
   return { ok: true, id }
 }
 
+/**
+ * Rewrite any short element handles (e1, e2, ...) inside an ops array into
+ * real UUIDs before sending to `PATCH /api/v2/templates/{id}/ops`.
+ *
+ * @returns {{ok: true, ops: Array, handleUpdatedAt?: string} | {ok: false, errors: string[]}}
+ */
+export function resolveOpsHandles(config, templateId, ops, currentUpdatedAt) {
+  if (!Array.isArray(ops)) return { ok: false, errors: ['ops は配列で指定してください。'] }
+  const errors = []
+  let usedHandle = false
+  const resolved = ops.map((op, i) => {
+    if (!op || typeof op !== 'object' || typeof op.elementId !== 'string') return op
+    if (!HANDLE_RE.test(op.elementId)) return op
+    usedHandle = true
+    const r = resolveElementRef(config, templateId, op.elementId, currentUpdatedAt)
+    if (!r.ok) {
+      errors.push(`ops[${i}] ${op.op ?? ''}: ${r.reason}`)
+      return op
+    }
+    return { ...op, elementId: r.id }
+  })
+  if (errors.length > 0) return { ok: false, errors }
+  const saved = usedHandle ? loadHandles(config, templateId) : null
+  return { ok: true, ops: resolved, handleUpdatedAt: saved?.updatedAt }
+}
+
 /** Drop handle maps older than `maxAgeDays` so the directory does not grow forever. */
 export function pruneHandles(config, maxAgeDays = 7) {
   if (!existsSync(config.handleDir)) return 0

@@ -575,6 +575,34 @@ paths:
       tags: [templates]
       summary: Template thumbnail (PNG)
       responses: { '200': { description: PNG } }
+  /api/v2/templates/{id}/outline:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [templates]
+      summary: Compact template outline with short element handles
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0 }
+      responses: { '200': { description: Compact outline JSON } }
+  /api/v2/templates/{id}/ops:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    patch:
+      tags: [templates]
+      summary: Apply semantic partial edits (ops) atomically with invariant validation and auto-snapshot
+      responses:
+        '200': { description: Applied ops summary }
+        '400': { description: Op or invariant validation error }
+        '409': { description: Optimistic lock conflict (VERSION_CONFLICT) }
+  /api/v2/templates/{id}/render-preview:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      tags: [templates]
+      summary: Render a template page with optional data and variant as JPEG/PNG preview image
+      responses:
+        '200': { description: Rendered page image with X-Total-Pages / X-Page-Number / X-Pdf-Bytes headers }
+        '400': { description: Invalid page, dpi, format, or variantId }
+        '429': { description: Rate limited }
   /api/v2/templates/{id}/copy:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:

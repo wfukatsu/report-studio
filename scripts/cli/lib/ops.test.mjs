@@ -7,7 +7,11 @@
  * corrupt a template without any error at save time.
  */
 import { describe, it, expect } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { applyOps, checkInvariants, OpsError } from './ops.mjs'
+import { saveHandles, resolveOpsHandles } from './handles.mjs'
 
 /** Minimal well-formed definition: one A4 page, one body section, one element. */
 function fixture() {
@@ -213,5 +217,31 @@ describe('setPointer', () => {
     expect(() =>
       applyOps(fixture(), [{ op: 'setPointer', pointer: '/pages/0/name', value: 'ok' }, { op: 'setPointer', pointer: '/pages/0/sections/0/elements/0/type', value: 'label' }]),
     ).toThrow(/廃止/)
+  })
+})
+
+describe('resizeElement & resolveOpsHandles', () => {
+  it('resizeElement updates width and height', () => {
+    const def = fixture()
+    applyOps(def, [{ op: 'resizeElement', elementId: 'el-1', width: 120, height: 18 }])
+    expect(def.pages[0].sections[0].size).toBeUndefined()
+    expect(def.pages[0].sections[0].elements[0].size).toEqual({ width: 120, height: 18 })
+  })
+
+  it('resolveOpsHandles rewrites short handles to UUIDs and returns outline updatedAt', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rs-handles-'))
+    try {
+      const cfg = { handleDir: dir }
+      saveHandles(cfg, 'tpl-1', '2026-12-05T00:00:00Z', { e1: 'uuid-el-1' })
+      const res = resolveOpsHandles(cfg, 'tpl-1', [
+        { op: 'moveElement', elementId: 'e1', x: 20, y: 30 },
+        { op: 'addPage', preset: 'A4P' },
+      ])
+      expect(res.ok).toBe(true)
+      expect(res.handleUpdatedAt).toBe('2026-12-05T00:00:00Z')
+      expect(res.ops[0].elementId).toBe('uuid-el-1')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

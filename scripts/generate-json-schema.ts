@@ -8,6 +8,7 @@
 import { writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { buildReportDefinitionJsonSchema } from '../src/lib/schemas/jsonSchema'
+import { buildElementCatalog } from '../src/lib/schemas/elementCatalog'
 import { ELEMENT_TYPES } from '../src/types/elementTypes'
 
 const outPath = resolve(__dirname, '../schemas/report-definition.schema.json')
@@ -28,3 +29,9 @@ const typesJson = {
 }
 writeFileSync(typesPath, JSON.stringify(typesJson, null, 2) + '\n')
 console.log(`wrote ${typesPath}`)
+
+// Machine-readable element catalog for AI agents (MCP Resources / CLI / UI AI chat).
+const catalogPath = resolve(__dirname, '../schemas/element-catalog.json')
+const catalogJson = buildElementCatalog()
+writeFileSync(catalogPath, JSON.stringify(catalogJson, null, 2) + '\n')
+console.log(`wrote ${catalogPath}`)
