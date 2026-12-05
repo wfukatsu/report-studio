@@ -101,7 +101,7 @@ export const TextContent = memo(function TextContent({
           backgroundColor: style.backgroundColor ?? 'transparent',
           fontFamily: resolveFontFamily(style.fontFamily),
           textAlign: style.textAlign ?? 'left',
-          textAlignLast: style.textAlign === 'justify' ? 'justify' : undefined,
+          ...(style.textAlign === 'justify' ? { textAlignLast: 'justify' as const } : {}),
           letterSpacing: style.letterSpacing != null ? `${style.letterSpacing}em` : undefined,
           lineHeight: style.lineHeight ?? DEFAULT_LINE_HEIGHT,
           paddingTop: style.paddingTop != null ? `${style.paddingTop}mm` : undefined,
