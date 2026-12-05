@@ -69,11 +69,12 @@ cd server && ./gradlew installDist
 
 ### State management (`src/store/`)
 
-Single Zustand store composed from 14 slices via immer middleware. Import via `useReportStore`. A separate `dataBrowserStore` handles the data browser page independently.
+Single Zustand store composed from 15 slices via immer middleware. Import via `useReportStore`. A separate `dataBrowserStore` handles the data browser page independently.
 
 | Slice | Responsibility |
 |-------|----------------|
-| `layoutSlice` | Pages, sections, elements, selection, zoom, grid snapping |
+| `layoutSlice` | Definition, pages, sections, elements, selection, master header/footer |
+| `layerSlice` | Element alignment, z-order, layer groups, section element reordering |
 | `clipboardSlice` | Copy / cut / paste of elements and styles |
 | `historySlice` | Undo/redo stack (array of page snapshots) |
 | `uiSlice` | Panel visibility, preview mode, live preview, auto-save timestamp |

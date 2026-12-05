@@ -16,6 +16,7 @@ import type { StateCreator } from 'zustand'
 enableMapSet()
 import type { StoreState } from './types'
 import { createLayoutSlice } from './layoutSlice'
+import { createLayerSlice } from './layerSlice'
 import { createClipboardSlice } from './clipboardSlice'
 import { createRulesSlice } from './rulesSlice'
 import { createHistorySlice, snapshotPages } from './historySlice'
@@ -37,6 +38,7 @@ type ImmerStateCreator = StateCreator<StoreState, [['zustand/immer', never]]>
 export const useReportStore = create<StoreState>()(
   immer(((...a: Parameters<ImmerStateCreator>) => {
     const layout = createLayoutSlice(...a)
+    const layer = createLayerSlice(...a)
     const clipboard = createClipboardSlice(...a)
     const rules = createRulesSlice(...a)
     const history = createHistorySlice(...a)
@@ -65,6 +67,7 @@ export const useReportStore = create<StoreState>()(
 
     return {
       ...layout,
+      ...layer,
       ...clipboard,
       ...rules,
       ...history,
