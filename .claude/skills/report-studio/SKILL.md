@@ -59,10 +59,13 @@ rs templates versions snapshot <id>               手動スナップショット
 rs templates versions restore <id> <vid>          復元（edit の undo）
 rs templates delete <id> --yes                    完全削除（--yes 必須）
 
-# 出す
-rs pdf <id> [--data d.json] [--out f.pdf]         単票PDF
-rs templates thumbnail <id> [--out f.jpg]         サムネイル（Read ツールで目視できる）
-rs batch <id> --csv rows.csv --out dir/           一括PDF
+# 出す・視覚検証
+rs pdf <id> [--data d.json] [--variant <vid>] [--out f.pdf]   単票PDF
+rs excel <id> [--data d.json] [--out f.xlsx]                  Excel生成
+rs preview <id> [--data d.json] [--variant <vid>] [--page N] [--dpi N] [--format jpeg|png] [--out f.jpg]
+                                                              実データ・バリアント適用済みページ画像
+rs templates thumbnail <id> [--out f.jpg]                     1ページ目静的サムネイル
+rs batch <id> --csv rows.csv --out dir/                       一括PDF
 rs jobs list / jobs status <jobId> / jobs cancel <jobId>
 
 # 診断
@@ -71,11 +74,15 @@ rs bindings resolve <id> [--keys k.json]  DBバインドを解決
 rs schema infer --data sample.json    サンプルJSONからスキーマ推論
 rs schema list
 
-# データ・回答
+# データ・回答・マスタ
 rs db tables / db rows <ns.table>
+rs documents list [--status <draft|issued|sent|void>]
+rs products list
+rs tenant get
 rs responses list <id>
 rs responses status <id> <rid> <draft|issued|sent|void>
 rs responses set-status <id> <status> --ids a,b | --status-from <old>
+rs tokens create --label <用途> --preset ai-edit|readonly|standard
 ```
 
 グローバル: `--json`（機械可読）`--url <base>`。
@@ -107,8 +114,8 @@ rs templates edit <id> --ops /tmp/ops.json --dry-run   # 差分と検証だけ
 rs templates edit <id> --ops /tmp/ops.json             # 適用
 ```
 
-op 一覧: `addElement` `updateElement` `removeElement` `moveElement` `addPage` `removePage`
-`setSchemaGroup` `setSchemaField` `setRule` `setPointer`。
+op 一覧: `addElement` `updateElement` `removeElement` `moveElement` `resizeElement` `addPage` `removePage`
+`setSchemaGroup` `setSchemaField` `setRule` `setVariant` `setPointer`（サーバー側 `PATCH /api/v2/templates/{id}/ops` で原子的に適用・検証される）。
 
 要素の座標は `x/y/width/height`（mm、フラット指定可。内部で `position`/`size` に正規化される）。
 
@@ -179,6 +186,7 @@ rs evaluate <id> --data d.json # 計算式が通るか
 
 | code | 意味と対処 |
 |------|-----------|
+| `INSUFFICIENT_SCOPE` | PAT に必要スコープが無い。管理画面「APIトークン」で `--preset ai-edit` 等で再発行 |
 | `NOT_FOUND` | 所有者以外にも 404 を返す仕様（ID列挙防止）。可視性・所有者を確認 |
 | `VALIDATION_ERROR` | `templates validate <id>` を先に |
 | `VERSION_CONFLICT` | `templates outline` で取り直し `--expect-updated-at` を更新 |
@@ -190,5 +198,7 @@ rs evaluate <id> --data d.json # 計算式が通るか
 
 - `references/authoring-rules.md` — 規約の詳細と背景
 - `references/element-types.md` — 24 要素型と主要プロパティ
+- `schemas/element-catalog.json`（リポジトリ）— 24 要素型の機械可読カタログ（必須/任意プロパティ・最小例）
+- `docs/ai-integration.md`（リポジトリ）— MCP サーバー（`stdio` / Streamable HTTP）・スコープ付き PAT ガイド
 - `schemas/report-definition.schema.json`（リポジトリ）— 定義スキーマ
 - `docs/openapi.yaml`（リポジトリ）— REST 仕様

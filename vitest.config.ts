@@ -13,7 +13,7 @@ export default defineConfig({
     // (they import @playwright/test and must run via `playwright test`, #221).
     // scripts/cli tests spawn the CLI as a child process (#268) — still vitest,
     // still no Playwright.
-    include: ['src/**/*.{test,spec}.{ts,tsx}', 'scripts/cli/**/*.test.mjs'],
+    include: ['src/**/*.{test,spec}.{ts,tsx}', 'scripts/cli/**/*.test.mjs', 'mcp/**/*.test.mjs'],
     // Default 5s is too tight under load: coverage instrumentation and busy CI
     // runners slow jsdom+RTL tests ~4x, turning healthy tests into timeout
     // flakes. This is a ceiling, not a delay — fast tests stay fast.
