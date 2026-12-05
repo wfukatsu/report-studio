@@ -78,20 +78,61 @@ export async function changeProfile(patch: {
 // Personal Access Tokens (issue #195)
 // ---------------------------------------------------------------------------
 
+export type ApiTokenScope =
+  | 'templates:read'
+  | 'templates:write'
+  | 'templates:delete'
+  | 'render:execute'
+  | 'responses:write'
+  | 'db:read'
+  | 'db:write'
+
+export type ApiTokenPresetId = 'standard' | 'ai_edit' | 'readonly'
+
+export const API_TOKEN_PRESETS: Record<ApiTokenPresetId, readonly ApiTokenScope[]> = {
+  standard: [
+    'templates:read',
+    'templates:write',
+    'templates:delete',
+    'render:execute',
+    'responses:write',
+    'db:read',
+    'db:write',
+  ],
+  ai_edit: [
+    'templates:read',
+    'templates:write',
+    'render:execute',
+    'responses:write',
+    'db:read',
+  ],
+  readonly: [
+    'templates:read',
+    'render:execute',
+    'db:read',
+  ],
+}
+
 export interface ApiTokenSummary {
   id: string
   label: string
   preview: string
   createdAt: number
   lastUsedAt: number
+  scopes?: string[]
 }
 
 /** Create a PAT. The plaintext `token` is returned exactly once. */
-export async function createApiToken(label: string): Promise<ApiTokenSummary & { token: string }> {
+export async function createApiToken(
+  label: string,
+  scopes?: readonly string[],
+): Promise<ApiTokenSummary & { token: string }> {
+  const payload: { label: string; scopes?: readonly string[] } = { label }
+  if (scopes && scopes.length > 0) payload.scopes = scopes
   const res = await fetch('/api/v1/auth/tokens', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ label }),
+    body: JSON.stringify(payload),
     credentials: 'include',
   })
   if (!res.ok) throw new Error(`Failed to create token: ${res.status}`)

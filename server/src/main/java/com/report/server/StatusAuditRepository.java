@@ -41,6 +41,20 @@ public final class StatusAuditRepository {
      * @param by the user id that made the change
      */
     public void append(String responseId, String templateId, String from, String to, String by) {
+        append(responseId, templateId, from, to, by, org.slf4j.MDC.get("actorToken"));
+    }
+
+    /**
+     * Append a transition record with optional PAT actor token metadata (e.g. {@code
+     * claude-desktop}) so human and AI/CLI transitions are distinguishable in audit history.
+     */
+    public void append(
+            String responseId,
+            String templateId,
+            String from,
+            String to,
+            String by,
+            String actorToken) {
         ObjectNode entry = MAPPER.createObjectNode();
         String id = UUID.randomUUID().toString();
         entry.put("id", id);
@@ -50,6 +64,9 @@ public final class StatusAuditRepository {
         else entry.put("from", from);
         entry.put("to", to);
         entry.put("by", by);
+        if (actorToken != null && !actorToken.isBlank()) {
+            entry.put("viaToken", actorToken);
+        }
         entry.put("at", System.currentTimeMillis());
         try {
             repo.put(id, MAPPER.writeValueAsString(entry), responseId);
@@ -69,6 +86,8 @@ public final class StatusAuditRepository {
                 m.put("from", n.path("from").isNull() ? null : n.path("from").asText(null));
                 m.put("to", n.path("to").asText());
                 m.put("by", n.path("by").asText(""));
+                String viaToken = n.path("viaToken").asText("");
+                if (!viaToken.isEmpty()) m.put("viaToken", viaToken);
                 m.put("at", n.path("at").asLong());
                 out.add(m);
             } catch (Exception ignored) {

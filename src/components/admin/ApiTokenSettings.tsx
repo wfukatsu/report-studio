@@ -12,6 +12,7 @@ import { toast } from 'sonner'
 import {
   listApiTokens, createApiToken, revokeApiToken, type ApiTokenSummary,
 } from '@/api/reportApi'
+import { API_TOKEN_PRESETS, type ApiTokenPresetId } from '@/api/authApi'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 
 function formatDate(epochMs: number): string {
@@ -32,6 +33,7 @@ export function ApiTokenSettings() {
   // spinner from state avoids a synchronous setState in the mount effect.
   const [loading, setLoading] = useState(true)
   const [label, setLabel] = useState('')
+  const [preset, setPreset] = useState<ApiTokenPresetId>('ai_edit')
   const [creating, setCreating] = useState(false)
   const [newToken, setNewToken] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
@@ -62,7 +64,7 @@ export function ApiTokenSettings() {
     if (creating) return
     setCreating(true)
     try {
-      const created = await createApiToken(label.trim())
+      const created = await createApiToken(label.trim(), API_TOKEN_PRESETS[preset])
       setNewToken(created.token)
       setLabel('')
       await refresh()
@@ -71,7 +73,7 @@ export function ApiTokenSettings() {
     } finally {
       setCreating(false)
     }
-  }, [creating, label, refresh, t])
+  }, [creating, label, preset, refresh, t])
 
   const handleCopy = useCallback(async () => {
     if (!newToken) return
@@ -107,14 +109,24 @@ export function ApiTokenSettings() {
       </p>
 
       {/* Create */}
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <input
           type="text"
           value={label}
           onChange={(e) => setLabel(e.target.value)}
           placeholder={t('admin.apiTokenSettings.labelPlaceholder')}
-          className="flex-1 text-sm px-2 py-1.5 rounded border bg-background"
+          className="flex-1 min-w-[180px] text-sm px-2 py-1.5 rounded border bg-background"
         />
+        <select
+          aria-label={t('admin.apiTokenSettings.colScopes')}
+          value={preset}
+          onChange={(e) => setPreset(e.target.value as ApiTokenPresetId)}
+          className="text-xs px-2 py-1.5 rounded border bg-background"
+        >
+          <option value="ai_edit">{t('admin.apiTokenSettings.presetAiEdit')}</option>
+          <option value="readonly">{t('admin.apiTokenSettings.presetReadonly')}</option>
+          <option value="standard">{t('admin.apiTokenSettings.presetStandard')}</option>
+        </select>
         <button
           onClick={handleCreate}
           disabled={creating}
@@ -159,6 +171,7 @@ export function ApiTokenSettings() {
             <tr className="text-left border-b">
               <th className="px-2 py-1.5 font-medium">{t('admin.apiTokenSettings.colLabel')}</th>
               <th className="px-2 py-1.5 font-medium">{t('admin.apiTokenSettings.colPreview')}</th>
+              <th className="px-2 py-1.5 font-medium">{t('admin.apiTokenSettings.colScopes')}</th>
               <th className="px-2 py-1.5 font-medium">{t('admin.apiTokenSettings.colCreated')}</th>
               <th className="px-2 py-1.5 font-medium">{t('admin.apiTokenSettings.colLastUsed')}</th>
               <th className="px-2 py-1.5 font-medium text-right">{t('admin.apiTokenSettings.colActions')}</th>
@@ -169,6 +182,11 @@ export function ApiTokenSettings() {
               <tr key={tok.id}>
                 <td className="px-2 py-1.5">{tok.label || t('admin.apiTokenSettings.untitled')}</td>
                 <td className="px-2 py-1.5 font-mono text-gray-500">{tok.preview}</td>
+                <td className="px-2 py-1.5 text-gray-600">
+                  <span className="inline-block px-1.5 py-0.5 rounded bg-muted font-mono text-[10px]" title={(tok.scopes ?? []).join(', ')}>
+                    {tok.scopes ? `${tok.scopes.length} scopes` : 'all'}
+                  </span>
+                </td>
                 <td className="px-2 py-1.5 text-gray-500">{formatDate(tok.createdAt)}</td>
                 <td className="px-2 py-1.5 text-gray-500">{tok.lastUsedAt ? formatDate(tok.lastUsedAt) : t('admin.apiTokenSettings.unused')}</td>
                 <td className="px-2 py-1.5 text-right">
