@@ -108,17 +108,21 @@ public record VariantContext(
      * Apply partial masking: keep {@code keepFirst} chars at the start and {@code keepLast} chars
      * at the end; replace the middle with asterisks.
      *
-     * <p>Both {@code keepFirst} and {@code keepLast} are clamped so that their sum never exceeds
-     * the string length (acceptance criterion #5).
+     * <p>When {@code keepFirst + keepLast >= value.length()}, masks every character instead of
+     * leaking short secrets in plaintext (#554). Parity with {@code applyPartialMask} in {@code
+     * src/lib/variantApplicator.ts}.
      */
     private static String applyPartial(String value, int keepFirst, int keepLast) {
-        if (value == null) return "";
+        if (value == null || value.isEmpty()) return "";
         int len = value.length();
-        int clampedFirst = Math.min(keepFirst, len);
-        int clampedLast = Math.min(keepLast, Math.max(0, len - clampedFirst));
-        String prefix = value.substring(0, clampedFirst);
-        String suffix = clampedLast > 0 ? value.substring(len - clampedLast) : "";
-        int maskLen = Math.max(0, len - clampedFirst - clampedLast);
+        int first = Math.max(0, keepFirst);
+        int last = Math.max(0, keepLast);
+        if (first + last >= len) {
+            return "*".repeat(len);
+        }
+        String prefix = value.substring(0, first);
+        String suffix = last > 0 ? value.substring(len - last) : "";
+        int maskLen = len - first - last;
         return prefix + "*".repeat(maskLen) + suffix;
     }
 }
