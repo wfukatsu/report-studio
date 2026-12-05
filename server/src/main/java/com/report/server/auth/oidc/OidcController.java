@@ -1,33 +1,21 @@
 package com.report.server.auth.oidc;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.report.server.AppConfig;
 import com.report.server.ClientIp;
 import com.report.server.auth.AuthController;
 import com.report.server.auth.Principal;
 import com.report.server.auth.RateLimiter;
-import com.report.server.auth.UserRecord;
 import com.report.server.auth.UserRepository;
 import io.javalin.http.Context;
 import io.javalin.http.Cookie;
 import io.javalin.http.HttpStatus;
 import java.io.IOException;
-import java.net.URI;
-import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.SecureRandom;
-import java.time.Duration;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,24 +36,20 @@ import org.slf4j.LoggerFactory;
  *   <li>{@code GET /api/v1/auth/oidc/login?link=1} — <b>explicit account linking</b>: a user who is
  *       already signed in with a local password starts the same flow, and the callback attaches the
  *       IdP {@code sub} to <em>that</em> account instead of creating one. Requires {@code
- *       OIDC_LINK_LOCAL_USERS=true}. A plain OIDC login whose user id collides with a local account
- *       is always refused ({@code user_conflict}) — username equality alone must never take over an
- *       account.
+ *       OIDC_LINK_LOCAL_USERS=true}.
  *   <li>{@link #resolveFromBearer} — verifies a Keycloak access token presented as {@code
- *       Authorization: Bearer} (called by the auth before-filter after the PAT lookup misses).
- *       Resolves <em>existing</em> accounts only: an API token never provisions or links.
+ *       Authorization: Bearer}. Resolves <em>existing</em> accounts only: an API token never
+ *       provisions or links.
  *   <li>{@link #logoutUrl} — RP-Initiated Logout URL used by {@code POST /auth/logout} for OIDC
  *       sessions.
  * </ul>
  *
- * <p>Discovery is lazy and memoised: a provider that is still starting does not block server boot;
- * the first login / Bearer call retries it.
+ * <p>Account provisioning/linking lives in {@link OidcAccountService}; HTTP/PKCE/hashing helpers
+ * live in {@link OidcProtocolSupport}.
  */
 public final class OidcController {
 
     private static final Logger log = LoggerFactory.getLogger(OidcController.class);
-    private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final SecureRandom RANDOM = new SecureRandom();
 
     static final String STATE_COOKIE = "oidc_state";
     static final String COOKIE_PATH = "/api/v1/auth/oidc/";
@@ -146,21 +130,19 @@ public final class OidcController {
         OidcTokenVerifier create(OidcConfig cfg, OidcMetadata md) throws Exception;
     }
 
-    /**
-     * @param linkUserId when non-null this flow links the IdP identity to that already signed-in
-     *     local account instead of logging in (see class doc)
-     */
     private record PendingFlow(
             String nonce, String codeVerifier, long expiresAt, String linkUserId, long seq) {}
 
+    private record CachedBearer(Principal principal, long expiresAt) {}
+
     /** Monotonic insertion order for {@link PendingFlow} eviction (clock ties are common). */
-    private final java.util.concurrent.atomic.AtomicLong flowSeq =
-            new java.util.concurrent.atomic.AtomicLong();
+    private final AtomicLong flowSeq = new AtomicLong();
 
     private final OidcConfig cfg;
     private final UserRepository userRepo;
     private final AuthController authCtrl;
     private final OidcUserMapper mapper;
+    private final OidcAccountService accountService;
     private final MetadataSource metadataSource;
     private final TokenExchanger exchanger;
     private final VerifierFactory verifierFactory;
@@ -169,8 +151,6 @@ public final class OidcController {
 
     /** Per-IP throttle on starting login flows (unauthenticated endpoint, M7). */
     private volatile RateLimiter loginLimiter = new RateLimiter(30, 60_000L);
-
-    private record CachedBearer(Principal principal, long expiresAt) {}
 
     /** sha256(token) → principal, valid until the token's {@code exp} (M2). */
     private final ConcurrentHashMap<String, CachedBearer> bearerCache = new ConcurrentHashMap<>();
@@ -182,21 +162,19 @@ public final class OidcController {
     private volatile long discoveryFailedAt;
 
     /**
-     * Guards discovery + verifier construction. A plain monitor would make every caller queue
-     * behind an in-flight network call while the provider is down; {@code tryLock} lets them fail
-     * fast instead (H3).
+     * Guards discovery + verifier construction. {@code tryLock} lets callers fail fast while an
+     * in-flight network call is stuck (H3).
      */
-    private final java.util.concurrent.locks.ReentrantLock discoveryLock =
-            new java.util.concurrent.locks.ReentrantLock();
+    private final ReentrantLock discoveryLock = new ReentrantLock();
 
     public OidcController(OidcConfig cfg, UserRepository userRepo, AuthController authCtrl) {
         this(
                 cfg,
                 userRepo,
                 authCtrl,
-                defaultMetadataSource(),
-                defaultExchanger(cfg),
-                defaultVerifier(),
+                OidcProtocolSupport.defaultMetadataSource(),
+                OidcProtocolSupport.defaultExchanger(cfg),
+                OidcProtocolSupport.defaultVerifier(),
                 System::currentTimeMillis);
     }
 
@@ -213,6 +191,7 @@ public final class OidcController {
         this.userRepo = userRepo;
         this.authCtrl = authCtrl;
         this.mapper = new OidcUserMapper(cfg);
+        this.accountService = new OidcAccountService(userRepo, authCtrl);
         this.metadataSource = metadataSource;
         this.exchanger = exchanger;
         this.verifierFactory = verifierFactory;
@@ -306,13 +285,7 @@ public final class OidcController {
 
     // ── Browser flow ─────────────────────────────────────────────────────────
 
-    /**
-     * GET /api/v1/auth/oidc/login[?link=1]
-     *
-     * <p>{@code link=1} turns the flow into an account-link request for the caller's current local
-     * session (see class doc). Failures redirect to the SPA with {@code ?oidc_error=} like the
-     * callback does — this endpoint is a browser navigation target, never a fetch.
-     */
+    /** GET /api/v1/auth/oidc/login[?link=1] */
     public void login(Context ctx) {
         String ip = ClientIp.resolve(ctx);
         if (!loginLimiter.isAllowed(ip == null || ip.isEmpty() ? "unknown" : ip)) {
@@ -341,9 +314,9 @@ public final class OidcController {
             return;
         }
         evictExpiredFlows();
-        String state = randomToken(32);
-        String nonce = randomToken(32);
-        String verifierStr = randomToken(48); // 64 base64url chars — within RFC 7636's 43..128
+        String state = OidcProtocolSupport.randomToken(32);
+        String nonce = OidcProtocolSupport.randomToken(32);
+        String verifierStr = OidcProtocolSupport.randomToken(48); // 64 base64url chars (RFC 7636)
         pending.put(
                 state,
                 new PendingFlow(
@@ -368,9 +341,11 @@ public final class OidcController {
         q.put("scope", cfg.scopes());
         q.put("state", state);
         q.put("nonce", nonce);
-        q.put("code_challenge", s256(verifierStr));
+        q.put("code_challenge", OidcProtocolSupport.s256(verifierStr));
         q.put("code_challenge_method", "S256");
-        ctx.redirect(md.authorizationEndpoint() + "?" + formEncode(q), HttpStatus.FOUND);
+        ctx.redirect(
+                md.authorizationEndpoint() + "?" + OidcProtocolSupport.formEncode(q),
+                HttpStatus.FOUND);
     }
 
     /** GET /api/v1/auth/oidc/callback */
@@ -379,8 +354,8 @@ public final class OidcController {
         if (providerError != null) {
             log.warn(
                     "OIDC provider returned error={} description={}",
-                    sanitizeForLog(providerError),
-                    sanitizeForLog(ctx.queryParam("error_description")));
+                    OidcProtocolSupport.sanitizeForLog(providerError),
+                    OidcProtocolSupport.sanitizeForLog(ctx.queryParam("error_description")));
             fail(ctx, ERR_PROVIDER);
             return;
         }
@@ -411,7 +386,6 @@ public final class OidcController {
             claims = verifier().verifyIdToken(tokens.idToken(), flow.nonce());
             roleClaims = accessTokenRoleSource(tokens.accessToken(), claims.getSubject());
         } catch (TokenExchangeException e) {
-            // 4xx from the token endpoint: code reuse, PKCE / redirect_uri mismatch, bad client
             log.warn("OIDC code exchange rejected: {}", e.getMessage());
             fail(ctx, ERR_TOKEN);
             return;
@@ -450,16 +424,18 @@ public final class OidcController {
             JWTClaimsSet roleClaims) {
         OidcUserMapper.MappedUser mapped = mapper.map(claims, roleClaims);
         if (flow.linkUserId() != null) {
-            String error = link(ctx, flow.linkUserId(), mapped);
+            String error = accountService.link(ctx, flow.linkUserId(), mapped);
             if (error != null) {
                 fail(ctx, error);
                 return;
             }
-            ctx.redirect(withQuery(cfg.postLoginRedirect(), "oidc_linked=1"), HttpStatus.FOUND);
+            ctx.redirect(
+                    OidcProtocolSupport.withQuery(cfg.postLoginRedirect(), "oidc_linked=1"),
+                    HttpStatus.FOUND);
             return;
         }
 
-        Provisioned p = provision(mapped);
+        OidcAccountService.Provisioned p = accountService.provision(mapped);
         if (p.error() != null) {
             fail(ctx, p.error());
             return;
@@ -473,54 +449,9 @@ public final class OidcController {
     }
 
     /**
-     * Attaches {@code mapped.externalId()} to the local account {@code userId}, which must still be
-     * the caller's active local session (proof of ownership, H1). Returns an error code or null on
-     * success. The existing session is left untouched.
-     */
-    private String link(Context ctx, String userId, OidcUserMapper.MappedUser mapped) {
-        Principal current = authCtrl.resolveFromRequest(ctx);
-        if (current.isAnonymous()
-                || !userId.equals(current.userId())
-                || !Principal.PROVIDER_LOCAL.equals(current.provider())) {
-            log.warn("OIDC link for '{}' refused: local session no longer active", userId);
-            return ERR_LINK_UNAUTHORIZED;
-        }
-        Optional<UserRecord> localOpt = userRepo.findById(userId);
-        if (localOpt.isEmpty() || !localOpt.get().hasPassword()) {
-            return ERR_LINK_UNAUTHORIZED;
-        }
-        UserRecord local = localOpt.get();
-        boolean subTaken =
-                userRepo.findByExternalId(mapped.externalId())
-                        .map(u -> !u.userId().equals(userId))
-                        .orElse(false);
-        boolean alreadyLinkedElsewhere =
-                local.externalId() != null && !local.externalId().equals(mapped.externalId());
-        if (subTaken || alreadyLinkedElsewhere) {
-            log.warn(
-                    "OIDC link for '{}' refused: sub={} already bound to another account",
-                    userId,
-                    mapped.externalId());
-            return ERR_ACCOUNT_UNAVAILABLE;
-        }
-        userRepo.saveOrThrow(
-                new UserRecord(
-                        local.userId(),
-                        local.displayName(),
-                        local.passwordHash(),
-                        local.roles(),
-                        local.provider(),
-                        mapped.externalId()));
-        log.info("Linked local user '{}' to OIDC sub={}", userId, mapped.externalId());
-        return null;
-    }
-
-    /**
      * Keycloak's default "realm roles" mapper writes {@code realm_access} to the access token only
-     * (not the ID token), so the callback also verifies the access token — same signature keys,
-     * same issuer, {@code azp}/{@code aud} = this client, same {@code sub} — and lets the mapper
-     * read roles from it. Anything short of a fully verified, subject-matching JWT is ignored
-     * (roles then come from the ID token alone); it never fails the login.
+     * (not the ID token), so the callback also verifies the access token and lets the mapper read
+     * roles from it. Anything short of a verified, subject-matching JWT is ignored.
      */
     private JWTClaimsSet accessTokenRoleSource(String accessToken, String expectedSub)
             throws IOException {
@@ -536,27 +467,9 @@ public final class OidcController {
     }
 
     private void fail(Context ctx, String code) {
-        ctx.redirect(withQuery(cfg.postLoginRedirect(), "oidc_error=" + code), HttpStatus.FOUND);
-    }
-
-    /**
-     * Appends {@code key=value} to a URL, keeping any {@code #fragment} at the end (SPA routes).
-     */
-    static String withQuery(String target, String param) {
-        int hash = target.indexOf('#');
-        String base = hash < 0 ? target : target.substring(0, hash);
-        String fragment = hash < 0 ? "" : target.substring(hash);
-        return base + (base.contains("?") ? "&" : "?") + param + fragment;
-    }
-
-    /**
-     * Makes untrusted provider text safe for a single log line: control characters (incl. CR/LF —
-     * log-line forgery) removed, length capped at 200.
-     */
-    static String sanitizeForLog(String s) {
-        if (s == null) return "";
-        String cleaned = s.replaceAll("[\\p{Cntrl}]", "");
-        return cleaned.length() > 200 ? cleaned.substring(0, 200) : cleaned;
+        ctx.redirect(
+                OidcProtocolSupport.withQuery(cfg.postLoginRedirect(), "oidc_error=" + code),
+                HttpStatus.FOUND);
     }
 
     /** Evict all cached OIDC Bearer tokens belonging to {@code userId} (#552). */
@@ -569,15 +482,14 @@ public final class OidcController {
 
     /**
      * Resolve a principal from a Keycloak access token. Returns {@link Principal#ANONYMOUS} when
-     * the header is absent, the token is not a JWT (PATs are opaque {@code rpat_…} strings), or
-     * verification / mapping fails. Never throws — the before-filter turns ANONYMOUS into 401.
+     * the header is absent, the token is not a JWT, or verification / mapping fails.
      */
     public Principal resolveFromBearer(Context ctx) {
         String header = ctx.header("Authorization");
         if (header == null || !header.startsWith("Bearer ")) return Principal.ANONYMOUS;
         String token = header.substring("Bearer ".length()).trim();
         if (!OidcTokenVerifier.looksLikeJwt(token)) return Principal.ANONYMOUS;
-        String cacheKey = sha256(token);
+        String cacheKey = OidcProtocolSupport.sha256(token);
         CachedBearer cached = bearerCache.get(cacheKey);
         if (cached != null) {
             if (clock.getAsLong() < cached.expiresAt()) return cached.principal();
@@ -596,8 +508,7 @@ public final class OidcController {
         OidcUserMapper.MappedUser m = mapper.map(claims);
         if (!m.allowed()) return Principal.ANONYMOUS;
         try {
-            // Existing accounts only (H1): an API token never provisions or links — the user
-            // must have signed in through the browser once (or been linked explicitly).
+            // Existing accounts only (H1): an API token never provisions or links.
             Principal resolved =
                     userRepo.findByExternalId(m.externalId())
                             .map(
@@ -617,70 +528,9 @@ public final class OidcController {
             }
             return resolved;
         } catch (RuntimeException e) {
-            // Never propagate (the before-filter maps ANONYMOUS to 401); DB trouble = 401, not 500
             log.warn("OIDC Bearer resolution failed: {}", e.getMessage());
             return Principal.ANONYMOUS;
         }
-    }
-
-    // ── Provisioning ─────────────────────────────────────────────────────────
-
-    private record Provisioned(Principal principal, String error) {}
-
-    /**
-     * Finds or creates the account for a mapped IdP user (browser login only).
-     *
-     * <ol>
-     *   <li>Lookup by {@code externalId}: existing OIDC accounts are refreshed with the current
-     *       display name and IdP roles (the IdP is authoritative); explicitly linked local accounts
-     *       keep their stored record and only the session takes the IdP roles.
-     *   <li>Otherwise an existing local account with the same {@code userId} is a conflict — never
-     *       linked implicitly (H1); linking is an explicit, session-bound action ({@link #link}).
-     *   <li>Otherwise a new password-less {@code provider=oidc} account is created.
-     * </ol>
-     */
-    private Provisioned provision(OidcUserMapper.MappedUser m) {
-        if (!m.allowed()) return new Provisioned(null, ERR_NO_ROLE);
-
-        Optional<UserRecord> byExt = userRepo.findByExternalId(m.externalId());
-        UserRecord rec;
-        if (byExt.isPresent()) {
-            rec = byExt.get();
-            // The IdP owns the roles of provisioned accounts; the display name stays local so an
-            // edit in the account settings is not silently rolled back at the next login (M6).
-            if (rec.isOidc() && !rec.roles().equals(m.roles())) {
-                rec =
-                        new UserRecord(
-                                rec.userId(),
-                                rec.displayName(),
-                                null,
-                                m.roles(),
-                                UserRecord.PROVIDER_OIDC,
-                                m.externalId());
-                userRepo.saveOrThrow(rec);
-            }
-        } else if (userRepo.findById(m.userId()).isPresent()) {
-            log.warn(
-                    "OIDC login refused: user id '{}' already exists locally (sub={}); link it"
-                            + " explicitly from the account settings instead",
-                    m.userId(),
-                    m.externalId());
-            return new Provisioned(null, ERR_ACCOUNT_UNAVAILABLE);
-        } else {
-            rec =
-                    new UserRecord(
-                            m.userId(),
-                            m.displayName(),
-                            null,
-                            m.roles(),
-                            UserRecord.PROVIDER_OIDC,
-                            m.externalId());
-            userRepo.saveOrThrow(rec);
-            log.info("Provisioned OIDC user '{}' (sub={})", rec.userId(), m.externalId());
-        }
-        return new Provisioned(
-                new Principal(rec.userId(), rec.displayName(), m.roles(), Principal.PROVIDER_OIDC),
-                null);
     }
 
     // ── Logout ───────────────────────────────────────────────────────────────
@@ -696,10 +546,10 @@ public final class OidcController {
         if (idTokenHint != null) q.put("id_token_hint", idTokenHint);
         q.put("client_id", cfg.clientId());
         q.put("post_logout_redirect_uri", cfg.postLogoutRedirect());
-        return md.endSessionEndpoint() + "?" + formEncode(q);
+        return md.endSessionEndpoint() + "?" + OidcProtocolSupport.formEncode(q);
     }
 
-    // ── Helpers ──────────────────────────────────────────────────────────────
+    // ── Flow eviction & package-private test delegates ───────────────────────
 
     /** Drops expired flows and, past {@link #MAX_PENDING_FLOWS}, the oldest ones (M7). */
     private void evictExpiredFlows() {
@@ -718,108 +568,19 @@ public final class OidcController {
         }
     }
 
-    static String sha256(String input) {
-        try {
-            byte[] digest =
-                    MessageDigest.getInstance("SHA-256")
-                            .digest(input.getBytes(StandardCharsets.UTF_8));
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
-        } catch (Exception e) {
-            throw new IllegalStateException("SHA-256 unavailable", e);
-        }
+    static String withQuery(String target, String param) {
+        return OidcProtocolSupport.withQuery(target, param);
     }
 
-    static String randomToken(int bytes) {
-        byte[] raw = new byte[bytes];
-        RANDOM.nextBytes(raw);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+    static String sanitizeForLog(String s) {
+        return OidcProtocolSupport.sanitizeForLog(s);
     }
 
     static String s256(String verifier) {
-        try {
-            byte[] digest =
-                    MessageDigest.getInstance("SHA-256")
-                            .digest(verifier.getBytes(StandardCharsets.US_ASCII));
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
-        } catch (Exception e) {
-            throw new IllegalStateException("SHA-256 unavailable", e);
-        }
+        return OidcProtocolSupport.s256(verifier);
     }
 
-    static String formEncode(Map<String, String> params) {
-        StringBuilder sb = new StringBuilder();
-        for (var e : params.entrySet()) {
-            if (sb.length() > 0) sb.append('&');
-            sb.append(URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8))
-                    .append('=')
-                    .append(URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8));
-        }
-        return sb.toString();
-    }
-
-    /** One client for discovery and the token endpoint (connection reuse, one timeout policy). */
-    private static final HttpClient HTTP =
-            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
-
-    private static MetadataSource defaultMetadataSource() {
-        HttpClient http = HTTP;
-        return c -> {
-            try {
-                return OidcMetadata.discover(http, c);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IOException("interrupted during OIDC discovery", e);
-            }
-        };
-    }
-
-    private static VerifierFactory defaultVerifier() {
-        return (c, md) -> new OidcTokenVerifier(c.issuer(), c.clientId(), md.jwksUri());
-    }
-
-    /** Authorization-code exchange over {@code java.net.http} (form-encoded POST). */
     static TokenExchanger defaultExchanger(OidcConfig cfg) {
-        HttpClient http = HTTP;
-        return (md, code, codeVerifier) -> {
-            Map<String, String> form = new LinkedHashMap<>();
-            form.put("grant_type", "authorization_code");
-            form.put("code", code);
-            form.put("redirect_uri", cfg.redirectUri());
-            form.put("client_id", cfg.clientId());
-            form.put("code_verifier", codeVerifier);
-            if (cfg.clientSecret() != null) form.put("client_secret", cfg.clientSecret());
-            HttpRequest req =
-                    HttpRequest.newBuilder(URI.create(md.tokenEndpoint()))
-                            .timeout(Duration.ofSeconds(10))
-                            .header("Content-Type", "application/x-www-form-urlencoded")
-                            .header("Accept", "application/json")
-                            .POST(HttpRequest.BodyPublishers.ofString(formEncode(form)))
-                            .build();
-            HttpResponse<String> res;
-            try {
-                res = http.send(req, HttpResponse.BodyHandlers.ofString());
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IOException("interrupted during token exchange", e);
-            }
-            int status = res.statusCode();
-            JsonNode body;
-            try {
-                body = MAPPER.readTree(res.body() == null ? "" : res.body());
-            } catch (IOException e) {
-                body = MAPPER.createObjectNode();
-            }
-            String error = body.path("error").asText(null);
-            if (status >= 400 && status < 500) {
-                // The provider answered and refused: not an outage (M3)
-                throw new TokenExchangeException(status, error == null ? "http_" + status : error);
-            }
-            if (status != 200) {
-                throw new IOException("token endpoint returned HTTP " + status);
-            }
-            if (error != null) throw new TokenExchangeException(status, error);
-            return new TokenResponse(
-                    body.path("id_token").asText(null), body.path("access_token").asText(null));
-        };
+        return OidcProtocolSupport.defaultExchanger(cfg);
     }
 }
