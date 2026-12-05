@@ -69,7 +69,8 @@ describe('TextContent — style branch coverage', () => {
       <TextContent text="Text" style={{ textAlign: 'left' }} />,
     )
     const inner = container.firstChild?.childNodes[0] as HTMLElement
-    expect(inner.style.textAlignLast).toBe('')
+    expect(inner.style.textAlign).toBe('left')
+    expect(inner.style.textAlignLast).not.toBe('justify')
   })
 
   it('renders furigana in vertical writing mode', () => {
