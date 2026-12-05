@@ -15,8 +15,8 @@ import { buildReportCsv } from '@/lib/reportCsvExport'
 interface ExportContext {
   canvasRefs: React.RefObject<HTMLDivElement | null>[]
   reportName: string
-  pages: { id: string }[]
-  activePage: { id: string } | null | undefined
+  pages?: { id: string }[]
+  activePage?: { id: string } | null | undefined
   setShowVariantDialog: (v: boolean) => void
   setShowValidationWarnConfirm: (v: boolean) => void
   setValidationWarnings: (msgs: string[]) => void
@@ -173,9 +173,11 @@ export function useToolbarExport({
     try {
       const el = canvasRefs[0]?.current
       if (el) {
-        const { definition } = useReportStore.getState()
-        const pageIdx = activePage ? pages.findIndex((p) => p.id === activePage.id) + 1 : 1
-        await exportPageToPng(el, `${reportName}.png`, pageIdx, pages.length, collectAutoFieldModels(definition))
+        const { definition, selection } = useReportStore.getState()
+        const resolvedPages = pages ?? definition.pages
+        const resolvedActivePageId = activePage?.id ?? selection.activePageId
+        const pageIdx = resolvedActivePageId ? resolvedPages.findIndex((p) => p.id === resolvedActivePageId) + 1 : 1
+        await exportPageToPng(el, `${reportName}.png`, Math.max(1, pageIdx), resolvedPages.length, collectAutoFieldModels(definition))
       }
     } catch (_err) {
       toast.error(t('toast.exportFailed'), { duration: 8000 })

@@ -221,8 +221,6 @@ export interface LayoutSliceActionTypes {
   moveElement: (pageId: string, elementId: string, position: { x: number; y: number }) => void
   resizeElement: (pageId: string, elementId: string, size: { width: number; height: number }) => void
   duplicateElement: (pageId: string, elementId: string) => void
-  alignElements: (pageId: string, elementIds: string[], alignment: AlignmentType) => void
-  setZOrder: (pageId: string, elementId: string, order: ZOrderAction) => void
 
   copyElements: (pageId: string, elementIds: string[]) => void
   pasteElements: (pageId: string) => void
@@ -230,17 +228,7 @@ export interface LayoutSliceActionTypes {
   copyStyle: (pageId: string, elementId: string) => void
   pasteStyle: (pageId: string, elementIds: string[]) => void
 
-  // Group layer actions
-  addLayerGroup: (pageId: string, group: LayerGroup) => void
-  removeLayerGroup: (pageId: string, groupId: string) => void
-  updateLayerGroup: (pageId: string, groupId: string, patch: Partial<Pick<LayerGroup, 'name' | 'collapsed' | 'visible' | 'locked'>>) => void
-  /** Group the currently selected elements into a new LayerGroup */
-  groupSelectedElements: (pageId: string, name?: string) => void
-  /** Remove a single element from its group (individual leave, not group dissolve) */
-  leaveGroup: (pageId: string, elementId: string) => void
-
   // Batch element actions
-  reorderElements: (pageId: string, sectionId: string, orderedIds: string[]) => void
   updateElements: (pageId: string, elementIds: string[], patch: Partial<ReportElement>) => void
   removeElements: (pageId: string, elementIds: string[]) => void
 
@@ -250,6 +238,20 @@ export interface LayoutSliceActionTypes {
   setSelectionIds: (ids: string[]) => void
   setMasterHeader: (section: Section | null) => void
   setMasterFooter: (section: Section | null) => void
+}
+
+/** ── Layer, alignment & z-order actions ── */
+export interface LayerSliceActionTypes {
+  alignElements: (pageId: string, elementIds: string[], alignment: AlignmentType) => void
+  setZOrder: (pageId: string, elementId: string, order: ZOrderAction) => void
+  addLayerGroup: (pageId: string, group: LayerGroup) => void
+  removeLayerGroup: (pageId: string, groupId: string) => void
+  updateLayerGroup: (pageId: string, groupId: string, patch: Partial<Pick<LayerGroup, 'name' | 'collapsed' | 'visible' | 'locked'>>) => void
+  /** Group the currently selected elements into a new LayerGroup */
+  groupSelectedElements: (pageId: string, name?: string) => void
+  /** Remove a single element from its group (individual leave, not group dissolve) */
+  leaveGroup: (pageId: string, elementId: string) => void
+  reorderElements: (pageId: string, sectionId: string, orderedIds: string[]) => void
 }
 
 /** ── Rules actions ── */
@@ -471,6 +473,7 @@ export type StoreState = OrchestrationSliceTypes
   & UiSliceStateTypes
   & ComputedSliceStateTypes
   & LayoutSliceActionTypes
+  & LayerSliceActionTypes
   & RulesSliceTypes
   & HistorySliceActionTypes
   & UiSliceActionTypes
