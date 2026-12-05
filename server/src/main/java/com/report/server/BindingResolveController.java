@@ -208,6 +208,10 @@ public final class BindingResolveController {
                 errors.put(groupId, "Invalid namespace or tableName identifier");
                 continue;
             }
+            if (SystemNamespaces.isProtected(namespace)) {
+                errors.put(groupId, "Access to system namespace is not permitted");
+                continue;
+            }
 
             // Security: verify this table is in the stored template's schema
             String tableKey = namespace + "." + tableName;
@@ -343,7 +347,11 @@ public final class BindingResolveController {
             for (JsonNode group : groups) {
                 String ns = group.path("tableMeta").path("namespace").asText(null);
                 String tbl = group.path("tableMeta").path("tableName").asText(null);
-                if (ns != null && !ns.isBlank() && tbl != null && !tbl.isBlank()) {
+                if (ns != null
+                        && !ns.isBlank()
+                        && !SystemNamespaces.isProtected(ns)
+                        && tbl != null
+                        && !tbl.isBlank()) {
                     allowed.add(ns + "." + tbl);
                 }
             }

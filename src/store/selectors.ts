@@ -25,7 +25,7 @@ export function flattenPageElements(page: PageDef): ReportElement[] {
 // ---------------------------------------------------------------------------
 
 export const selectActivePageId = (s: StoreState): string | null =>
-  s.selection.activePageId ?? s.definition.pages[0]?.id ?? null
+  selectActivePage(s)?.id ?? null
 
 export const selectActivePage = (s: StoreState): PageDef | null =>
   s.definition.pages.find((p) => p.id === s.selection.activePageId) ??

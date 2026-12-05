@@ -94,25 +94,63 @@ final class ElementNodeSupport {
     }
 
     /**
-     * Apply masking rules from a VariantContext to an element's text/value prop. Returns the
-     * original node if no masking rule applies.
+     * Apply masking rules from a VariantContext to an element's resolved text/value prop (or V2
+     * direct fields {@code content} / {@code fallbackText} / {@code value}). Returns the original
+     * node if no masking rule applies (#554).
      */
     static JsonNode applyMaskingToElement(JsonNode el, VariantContext variantCtx) {
         String elId = PdfUtils.textOf(el, "id", "");
-        if (elId.isBlank()) return el;
+        if (elId.isBlank() || !variantCtx.maskingRules().containsKey(elId)) return el;
         String kind = resolveKind(el);
         String propKey = propKeyFor(kind);
         JsonNode props = el.get("props");
-        if (props == null || !props.isObject()) return el;
-        JsonNode valueProp = props.get(propKey);
-        String originalValue = valueProp != null ? valueProp.asText(null) : null;
+        String originalValue = null;
+        if (props != null
+                && props.isObject()
+                && props.has(propKey)
+                && !props.get(propKey).isNull()) {
+            originalValue = props.get(propKey).asText(null);
+        }
+        // V2 elements store static text directly on the element node (no props wrapper)
+        if (originalValue == null) {
+            originalValue =
+                    switch (kind) {
+                        case "text" ->
+                                el.hasNonNull("content") ? el.get("content").asText(null) : null;
+                        case "dataField" ->
+                                el.hasNonNull("fallbackText")
+                                        ? el.get("fallbackText").asText(null)
+                                        : "";
+                        case "barcode", "qrcode" ->
+                                el.hasNonNull("value") ? el.get("value").asText(null) : null;
+                        default -> null;
+                    };
+        }
         if (originalValue == null) return el;
         String maskedValue = variantCtx.applyMasking(elId, originalValue);
-        if (maskedValue.equals(originalValue)) return el;
         try {
             ObjectNode copy = (ObjectNode) el.deepCopy();
-            ObjectNode propsCopy = (ObjectNode) copy.get("props");
+            ObjectNode propsCopy =
+                    copy.has("props") && copy.get("props").isObject()
+                            ? (ObjectNode) copy.get("props")
+                            : MAPPER.createObjectNode();
             propsCopy.put(propKey, maskedValue);
+            copy.set("props", propsCopy);
+            // Synchronize V2 fields so renderers never fall back to unmasked values (e.g. when
+            // maskedValue is "" from a hidden rule) and drop numeric format on masked dataFields.
+            switch (kind) {
+                case "text" -> {
+                    copy.put("content", maskedValue);
+                    if (maskedValue.isEmpty()) copy.put("name", "");
+                }
+                case "dataField" -> {
+                    copy.put("fallbackText", maskedValue);
+                    copy.remove("format");
+                    propsCopy.remove("format");
+                }
+                case "barcode", "qrcode" -> copy.put("value", maskedValue);
+                default -> {}
+            }
             return copy;
         } catch (Exception e) {
             return el;

@@ -78,11 +78,13 @@ public final class StatelessPdfController {
         JsonNode templateNode = root.get("template");
         JsonNode dataNode =
                 root.has("data") && !root.get("data").isNull() ? root.get("data") : null;
+        String variantId = root.path("variantId").asText(null);
+        if (variantId != null && variantId.isBlank()) variantId = null;
 
-        // Prepare the V2 definition for native rendering (issue #52)
+        // Prepare the V2 definition for native rendering (issue #52, #554)
         String definitionJson;
         try {
-            definitionJson = V2RenderSupport.prepare(templateNode, dataNode, null);
+            definitionJson = V2RenderSupport.prepare(templateNode, dataNode, variantId);
         } catch (Exception e) {
             log.error("Failed to prepare V2 definition for stateless PDF: {}", e.getMessage());
             ApiError.respond(ctx, 500, "INTERNAL_ERROR", "Failed to prepare definition");

@@ -39,7 +39,7 @@ public final class ThumbnailController {
         if (templateId == null) return;
 
         var stored = definitionsRepo.get(templateId);
-        if (stored.isEmpty()) {
+        if (stored.isEmpty() || !TemplateController.canRead(ctx, stored.get())) {
             ApiError.respond(ctx, HttpStatus.NOT_FOUND, "NOT_FOUND", "Template not found");
             return;
         }

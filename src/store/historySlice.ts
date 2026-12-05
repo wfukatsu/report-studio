@@ -65,6 +65,24 @@ export type HistorySlice = Pick<StoreState,
   | 'pushHistory'
 >
 
+function reconcileSelectionAfterRestore(s: StoreState) {
+  const activePage =
+    s.definition.pages.find((p) => p.id === s.selection.activePageId) ??
+    s.definition.pages[0] ??
+    null
+  s.selection.activePageId = activePage?.id ?? null
+  if (activePage) {
+    const validIds = new Set(
+      activePage.sections.flatMap((sec) => sec.elements.map((e) => e.id)),
+    )
+    s.selection.selectedElementIds = s.selection.selectedElementIds.filter((id) =>
+      validIds.has(id),
+    )
+  } else {
+    s.selection.selectedElementIds = []
+  }
+}
+
 export const createHistorySlice: StateCreator<
   StoreState,
   [['zustand/immer', never]],
@@ -106,6 +124,7 @@ export const createHistorySlice: StateCreator<
       if (entry.calculationRules !== undefined) s.definition.calculationRules = structuredClone(entry.calculationRules)
       if (entry.validationRules !== undefined) s.definition.validationRules = structuredClone(entry.validationRules)
       if (entry.pageSettings !== undefined) s.definition.pageSettings = castDraft(structuredClone(entry.pageSettings))
+      reconcileSelectionAfterRestore(s)
       s.historyIndex -= 1
     })
   },
@@ -121,6 +140,7 @@ export const createHistorySlice: StateCreator<
       if (entry.calculationRules !== undefined) s.definition.calculationRules = structuredClone(entry.calculationRules)
       if (entry.validationRules !== undefined) s.definition.validationRules = structuredClone(entry.validationRules)
       if (entry.pageSettings !== undefined) s.definition.pageSettings = castDraft(structuredClone(entry.pageSettings))
+      reconcileSelectionAfterRestore(s)
       s.historyIndex += 1
     })
   },

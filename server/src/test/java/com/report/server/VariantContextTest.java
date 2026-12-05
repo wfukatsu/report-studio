@@ -220,8 +220,8 @@ class VariantContextTest {
             }
             """;
         VariantContext ctx = VariantContext.from(MAPPER.readTree(json));
-        // keepFirst exceeds length → entire value preserved, no truncation
-        assertEquals("abc", ctx.applyMasking("el3", "abc"));
+        // keepFirst >= length → mask every character rather than leaking plaintext (#554)
+        assertEquals("***", ctx.applyMasking("el3", "abc"));
     }
 
     @Test
@@ -241,8 +241,9 @@ class VariantContextTest {
             }
             """;
         VariantContext ctx = VariantContext.from(MAPPER.readTree(json));
-        // "ab" has only 2 chars; keepFirst=3 clamped to 2, keepLast=0
-        assertEquals("ab", ctx.applyMasking("el3", "ab"));
+        // keepFirst + keepLast >= length → mask every character rather than leaking plaintext
+        // (#554)
+        assertEquals("**", ctx.applyMasking("el3", "ab"));
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.report.server.auth;
 import at.favre.lib.crypto.bcrypt.BCrypt;
 import com.report.server.ApiError;
 import com.report.server.AppConfig;
+import com.report.server.ClientIp;
 import io.javalin.http.Context;
 import io.javalin.http.Cookie;
 import io.javalin.http.HttpStatus;
@@ -201,8 +202,8 @@ public final class AuthController {
                     "Password login is disabled; sign in with the identity provider");
             return;
         }
-        // Rate limit by IP
-        String clientIp = ctx.ip();
+        // Rate limit by resolved client IP (#552)
+        String clientIp = ClientIp.resolve(ctx);
         if (!loginRateLimiter.isAllowed(clientIp)) {
             ApiError.respond(
                     ctx,
@@ -271,7 +272,7 @@ public final class AuthController {
     }
 
     /** Remove every active session belonging to the given user. */
-    private void invalidateSessionsFor(String userId) {
+    public void invalidateSessionsFor(String userId) {
         sessions.entrySet().removeIf(e -> userId.equals(e.getValue().principal().userId()));
     }
 

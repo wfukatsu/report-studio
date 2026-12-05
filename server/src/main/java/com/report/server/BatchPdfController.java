@@ -123,9 +123,9 @@ public final class BatchPdfController {
             return;
         }
 
-        // Ensure template exists
+        // Ensure template exists and caller owns it (#552)
         Optional<String> rawOpt = definitionsRepo.get(templateId);
-        if (rawOpt.isEmpty()) {
+        if (rawOpt.isEmpty() || !TemplateController.isOwner(ctx, rawOpt.get())) {
             ApiError.respond(ctx, HttpStatus.NOT_FOUND, "NOT_FOUND", "Template not found");
             return;
         }

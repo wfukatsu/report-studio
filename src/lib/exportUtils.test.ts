@@ -474,3 +474,45 @@ describe('collectAutoFieldModels', () => {
     expect(collectAutoFieldModels(makeDefinition()).size).toBe(0)
   })
 })
+
+import { applyVariantToClonedDoc } from './exportUtils'
+
+describe('applyVariantToClonedDoc (#554)', () => {
+  it('hides elements and masks text nodes inside cloned doc while preserving child DOM structure', () => {
+    const doc = document.implementation.createHTMLDocument('clone')
+    const hiddenEl = doc.createElement('div')
+    hiddenEl.setAttribute('data-element-id', 'el-hide')
+    hiddenEl.textContent = 'Secret'
+
+    const partialEl = doc.createElement('div')
+    partialEl.setAttribute('data-element-id', 'el-partial')
+    const innerSpan = doc.createElement('span')
+    innerSpan.textContent = '09012345678'
+    partialEl.appendChild(innerSpan)
+
+    const replaceEl = doc.createElement('div')
+    replaceEl.setAttribute('data-element-id', 'el-replace')
+    const replaceSpan = doc.createElement('span')
+    replaceSpan.textContent = 'Confidential'
+    replaceEl.appendChild(replaceSpan)
+
+    doc.body.append(hiddenEl, partialEl, replaceEl)
+
+    applyVariantToClonedDoc(doc, {
+      id: 'v1',
+      name: 'External',
+      hiddenElementIds: ['el-hide'],
+      maskingRules: [
+        { id: 'r1', targetElementId: 'el-partial', type: 'partial', keepFirst: 3, keepLast: 2 },
+        { id: 'r2', targetElementId: 'el-replace', type: 'fullReplace', replaceValue: '非公開' },
+      ],
+    })
+
+    expect(hiddenEl.style.visibility).toBe('hidden')
+    // Child span structure preserved; only text node content masked
+    expect(partialEl.firstChild).toBe(innerSpan)
+    expect(innerSpan.textContent).toBe('090******78')
+    expect(replaceEl.firstChild).toBe(replaceSpan)
+    expect(replaceSpan.textContent).toBe('非公開')
+  })
+})

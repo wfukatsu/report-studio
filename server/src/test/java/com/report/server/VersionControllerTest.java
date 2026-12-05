@@ -31,6 +31,8 @@ class VersionControllerTest {
         ctx = mock(Context.class);
         when(ctx.pathParam("id")).thenReturn("t1");
         when(ctx.pathParam("vid")).thenReturn("v1");
+        when(mockDefinitionsRepo.get("t1"))
+                .thenReturn(Optional.of("{\"id\":\"t1\",\"name\":\"Test\"}"));
     }
 
     // ── list ──────────────────────────────────────────────────────────────────

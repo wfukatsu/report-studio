@@ -253,4 +253,25 @@ describe('useAutoSave — #433 保存失敗のフィードバック', () => {
 
     expect(e.defaultPrevented).toBe(false)
   })
+
+  it('does not trigger a spurious PUT on initial mount without edits (#553)', async () => {
+    renderHook(() => useAutoSave())
+
+    await act(async () => { vi.advanceTimersByTime(5000) })
+
+    expect(saveReport).not.toHaveBeenCalled()
+  })
+
+  it('clears pending beacon after a debounced save succeeds (#553)', async () => {
+    const beaconMock = vi.fn().mockReturnValue(true)
+    vi.stubGlobal('navigator', { ...navigator, sendBeacon: beaconMock })
+
+    renderHook(() => useAutoSave())
+    act(() => { useReportStore.getState().setReportName('Already Saved') })
+    await act(async () => { vi.advanceTimersByTime(2000) })
+    expect(saveReport).toHaveBeenCalledTimes(1)
+
+    window.dispatchEvent(new Event('pagehide'))
+    expect(beaconMock).not.toHaveBeenCalled()
+  })
 })

@@ -48,9 +48,9 @@ public final class PdfController {
         String templateId = RequestValidator.validateId(ctx);
         if (templateId == null) return;
 
-        // Load definition envelope
+        // Load definition envelope and verify ownership (#552)
         var stored = definitionsRepo.get(templateId);
-        if (stored.isEmpty()) {
+        if (stored.isEmpty() || !TemplateController.isOwner(ctx, stored.get())) {
             ApiError.respond(ctx, 404, "NOT_FOUND", "Template not found");
             return;
         }

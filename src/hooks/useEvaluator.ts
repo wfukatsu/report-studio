@@ -28,6 +28,8 @@ import { EVAL_DEBOUNCE_MS } from '@/config/constants'
 export function useEvaluator(): void {
   const calculationRules = useReportStore(useShallow((s) => s.definition.calculationRules))
   const testData = useReportStore(useShallow((s) => s.testData))
+  const livePreviewData = useReportStore((s) => s.livePreviewData)
+  const currentTemplateId = useReportStore((s) => s.currentTemplateId)
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const abortRef = useRef<AbortController | null>(null)
@@ -35,10 +37,27 @@ export function useEvaluator(): void {
   useEffect(() => {
     if (timerRef.current) clearTimeout(timerRef.current)
 
+    // Clear stale computed results immediately when all calculation rules are removed (#553)
+    if (calculationRules.length === 0) {
+      const { computedValues, computedErrors } = useReportStore.getState()
+      if (Object.keys(computedValues).length > 0 || Object.keys(computedErrors).length > 0) {
+        useReportStore.getState().setComputedResults({ results: {}, errors: {} })
+      }
+      return
+    }
+
     timerRef.current = setTimeout(async () => {
-      const { definition, testData: currentTestData, currentTemplateId } =
-        useReportStore.getState()
-      if (!currentTemplateId || definition.calculationRules.length === 0) return
+      const {
+        definition,
+        testData: currentTestData,
+        livePreviewData: currentLiveData,
+        currentTemplateId: templateId,
+        backendConnected,
+        currentUser,
+      } = useReportStore.getState()
+      if (!templateId || definition.calculationRules.length === 0) return
+      // Avoid 401 bursts when backend requires login but session is not established (#553)
+      if (backendConnected && !currentUser) return
 
       // Cancel the previous in-flight HTTP request
       abortRef.current?.abort()
@@ -47,10 +66,11 @@ export function useEvaluator(): void {
 
       useReportStore.getState().setComputedLoading(true)
       try {
+        const evalData = currentLiveData ?? currentTestData
         const result = await evaluateCalculations(
-          currentTemplateId,
+          templateId,
           definition as unknown as ReportDefinitionInput,
-          currentTestData,
+          evalData,
           controller.signal,
         )
         // Use local `controller`, not abortRef.current (may be overwritten by next request)
@@ -76,7 +96,7 @@ export function useEvaluator(): void {
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current)
     }
-  }, [calculationRules, testData])
+  }, [calculationRules, testData, livePreviewData, currentTemplateId])
 
   // On unmount: abort any in-flight request and explicitly clear loading.
   // The guarded finally skips the clear when aborted, so this cleanup is

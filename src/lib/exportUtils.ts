@@ -1,9 +1,10 @@
 import html2canvas from 'html2canvas'
 import jsPDF from 'jspdf'
 import { FORMAT_VERSION } from './formatVersion'
-import type { ReportDefinition } from '@/types'
+import type { ReportDefinition, OutputVariant } from '@/types'
 import { formatPageNumber } from '@/lib/pageNumberFormat'
 import { formatCurrentDate } from '@/lib/currentDateFormat'
+import { applyPartialMask } from '@/lib/variantApplicator'
 import type { PageNumberElement, CurrentDateElement } from '@/types'
 
 const EXPORT_SCALE = 2
@@ -213,12 +214,64 @@ export async function exportPageToPng(
   }
 }
 
+function escapeAttrValue(value: string): string {
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return CSS.escape(value)
+  }
+  return value.replace(/["\\]/g, '\\$&')
+}
+
+/**
+ * Apply OutputVariant visibility & masking rules exclusively to html2canvas's
+ * throwaway cloned document — never mutating React's live DOM (#554).
+ */
+export function applyVariantToClonedDoc(clonedDoc: Document, variant: OutputVariant): void {
+  for (const id of variant.hiddenElementIds) {
+    const node = clonedDoc.querySelector<HTMLElement>(`[data-element-id="${escapeAttrValue(id)}"]`)
+    if (node) node.style.visibility = 'hidden'
+  }
+  for (const rule of variant.maskingRules) {
+    const node = clonedDoc.querySelector<HTMLElement>(
+      `[data-element-id="${escapeAttrValue(rule.targetElementId)}"]`,
+    )
+    if (!node) continue
+    // Collect non-empty text nodes inside the cloned element so borders/styling stay intact
+    const walker = clonedDoc.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+    const textNodes: Text[] = []
+    let current = walker.nextNode()
+    while (current) {
+      if ((current.nodeValue ?? '').length > 0) textNodes.push(current as Text)
+      current = walker.nextNode()
+    }
+    const original = textNodes.map((n) => n.nodeValue ?? '').join('')
+    let masked: string
+    if (rule.type === 'fullReplace') {
+      masked = rule.replaceValue ?? ''
+    } else if (rule.type === 'partial') {
+      masked = applyPartialMask(original, rule.keepFirst, rule.keepLast)
+    } else if ((rule as { type?: string }).type === 'hidden') {
+      masked = ''
+    } else {
+      continue
+    }
+    if (textNodes.length > 0) {
+      textNodes[0].nodeValue = masked
+      for (let i = 1; i < textNodes.length; i++) {
+        textNodes[i].nodeValue = ''
+      }
+    } else {
+      node.textContent = masked
+    }
+  }
+}
+
 export async function exportReportToPdf(
   pageEls: HTMLElement[],
   fileName = 'report.pdf',
   models?: AutoFieldModels,
+  variant?: OutputVariant | null,
 ): Promise<void> {
-  const blob = await exportReportToPdfBlob(pageEls, models)
+  const blob = await exportReportToPdfBlob(pageEls, models, variant)
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -239,15 +292,23 @@ export async function exportReportToPdf(
 export async function exportReportToPdfBlob(
   pageEls: HTMLElement[],
   models?: AutoFieldModels,
+  variant?: OutputVariant | null,
 ): Promise<Blob> {
   if (pageEls.length === 0) throw new Error('No pages to export')
 
   await waitForFonts()
   const totalPages = pageEls.length
   const allSnapshots = pageEls.map((el, i) => resolveAutoFields(el, models, i + 1, totalPages))
+  const canvasOpts = {
+    useCORS: true,
+    scale: EXPORT_SCALE,
+    ...(variant
+      ? { onclone: (clonedDoc: Document) => applyVariantToClonedDoc(clonedDoc, variant) }
+      : {}),
+  }
   try {
     // Render first page to size the initial PDF page
-    const firstCanvas = await html2canvas(pageEls[0], { useCORS: true, scale: EXPORT_SCALE })
+    const firstCanvas = await html2canvas(pageEls[0], canvasOpts)
     const firstW = firstCanvas.width / EXPORT_SCALE
     const firstH = firstCanvas.height / EXPORT_SCALE
 
@@ -263,7 +324,7 @@ export async function exportReportToPdfBlob(
     for (let i = 0; i < pageEls.length; i++) {
       const canvas = i === 0
         ? firstCanvas
-        : await html2canvas(pageEls[i], { useCORS: true, scale: EXPORT_SCALE })
+        : await html2canvas(pageEls[i], canvasOpts)
       const pageW = canvas.width / EXPORT_SCALE
       const pageH = canvas.height / EXPORT_SCALE
       if (i > 0) {

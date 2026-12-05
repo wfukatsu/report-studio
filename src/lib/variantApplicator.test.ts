@@ -192,13 +192,13 @@ describe('applyVariant — partial masking', () => {
     expect((result[0].sections[0].elements[0] as { content: string }).content).toBe('*****')
   })
 
-  it('returns original when keepFirst + keepLast >= length', () => {
+  it('masks all characters when keepFirst + keepLast >= length to avoid plaintext leak (#554)', () => {
     const el = makeTextElement('e1', 'abc')
     const variant = makeVariant({
       maskingRules: [{ id: 'r1', targetElementId: 'e1', type: 'partial', keepFirst: 2, keepLast: 2 }],
     })
     const result = applyVariant([makePage([el])], variant)
-    expect((result[0].sections[0].elements[0] as { content: string }).content).toBe('abc')
+    expect((result[0].sections[0].elements[0] as { content: string }).content).toBe('***')
   })
 
   it('skips partial masking for non-text element types', () => {
@@ -253,13 +253,45 @@ describe('applyPartialMask', () => {
     expect(applyPartialMask('1234567890', 2, 2)).toBe('12******90')
   })
 
-  it('returns the original when kept edges cover the whole string', () => {
-    expect(applyPartialMask('123', 2, 2)).toBe('123')
+  it('masks all characters when kept edges cover the whole string (#554)', () => {
+    expect(applyPartialMask('123', 2, 2)).toBe('***')
     expect(applyPartialMask('', 1, 1)).toBe('')
   })
 
   it('defaults missing keep counts to zero', () => {
     expect(applyPartialMask('abcd')).toBe('****')
     expect(applyPartialMask('abcd', 1)).toBe('a***')
+  })
+})
+
+describe('applyVariant — data-bound masking (#554)', () => {
+  it('masks resolved dataField value rather than fieldKey string', () => {
+    const df = {
+      id: 'df1',
+      type: 'dataField' as const,
+      fieldKey: 'customer.phone',
+      position: { x: 0, y: 0 },
+      size: { width: 50, height: 10 },
+      zIndex: 0,
+      locked: false,
+      visible: true,
+      style: {},
+    } as ReportElement
+    const variant = makeVariant({
+      maskingRules: [{ id: 'r1', targetElementId: 'df1', type: 'partial', keepFirst: 3, keepLast: 2 }],
+    })
+    const result = applyVariant([makePage([df])], variant, { customer: { phone: '09012345678' } })
+    const out = result[0].sections[0].elements[0] as { fieldKey: string; fallbackText?: string }
+    expect(out.fieldKey).toBe('')
+    expect(out.fallbackText).toBe('090******78')
+  })
+
+  it('interpolates {{tokens}} in text before partial masking when data is supplied', () => {
+    const txt = makeTextElement('t1', '{{customer.phone}}')
+    const variant = makeVariant({
+      maskingRules: [{ id: 'r1', targetElementId: 't1', type: 'partial', keepFirst: 3, keepLast: 2 }],
+    })
+    const result = applyVariant([makePage([txt])], variant, { customer: { phone: '09012345678' } })
+    expect((result[0].sections[0].elements[0] as { content: string }).content).toBe('090******78')
   })
 })

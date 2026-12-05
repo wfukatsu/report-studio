@@ -35,13 +35,16 @@ export async function generateTemplatePdf(
 export async function generateStatelessPdf(
   template: Record<string, unknown>,
   data: Record<string, unknown>,
+  variantId?: string,
 ): Promise<Blob> {
+  const payload: Record<string, unknown> = { template, data }
+  if (variantId) payload.variantId = variantId
   const { blob } = await apiFetchBlobWithFilename(
     '/api/v2/pdf/generate',
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ template, data }),
+      body: JSON.stringify(payload),
     },
   )
   return blob

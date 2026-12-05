@@ -61,6 +61,11 @@ public final class VersionController {
         String templateId = RequestValidator.validateId(ctx);
         if (templateId == null) return;
 
+        if (!TemplateController.ownsTemplate(ctx, definitionsRepo, templateId)) {
+            ApiError.respond(ctx, HttpStatus.NOT_FOUND, "NOT_FOUND", "Template not found");
+            return;
+        }
+
         List<V2VersionRepository.VersionMeta> versions = versionRepo.listVersions(templateId);
         ArrayNode items = MAPPER.createArrayNode();
         for (var v : versions) {
@@ -79,7 +84,7 @@ public final class VersionController {
         if (templateId == null) return;
 
         var stored = definitionsRepo.get(templateId);
-        if (stored.isEmpty()) {
+        if (stored.isEmpty() || !TemplateController.isOwner(ctx, stored.get())) {
             ApiError.respond(ctx, HttpStatus.NOT_FOUND, "NOT_FOUND", "Template not found");
             return;
         }
@@ -116,6 +121,11 @@ public final class VersionController {
 
         String versionId = RequestValidator.validateId(ctx, "vid");
         if (versionId == null) return;
+
+        if (!TemplateController.ownsTemplate(ctx, definitionsRepo, templateId)) {
+            ApiError.respond(ctx, HttpStatus.NOT_FOUND, "NOT_FOUND", "Template not found");
+            return;
+        }
 
         var versionData = versionRepo.getVersion(versionId, templateId);
         if (versionData.isEmpty()) {

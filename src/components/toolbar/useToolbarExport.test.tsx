@@ -65,4 +65,52 @@ describe('useToolbarExport — isExporting のリセット (#326)', () => {
 
     await waitFor(() => expect(result.current.isExporting).toBe(false))
   })
+
+  it('バリアント出力時は未加工定義と variantId をサーバへ渡し、フォールバックでもライブDOMを破壊しない (#554)', async () => {
+    const { exportReportToPdf } = await import('@/lib/exportUtils')
+    const variant = {
+      id: 'v-ext',
+      name: '社外向け',
+      hiddenElementIds: ['el-hide'],
+      maskingRules: [{ id: 'r1', targetElementId: 'el-mask', type: 'partial' as const, keepFirst: 2, keepLast: 2 }],
+    }
+
+    // 1. Server path passes variantId directly
+    vi.mocked(generateStatelessPdf).mockResolvedValueOnce(new Blob(['%PDF']))
+    const { result } = renderExportHook()
+    await act(async () => {
+      await result.current.doExportPdf(variant)
+    })
+    expect(generateStatelessPdf).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.any(Object),
+      'v-ext',
+    )
+
+    // 2. Client fallback passes variant into exportReportToPdf without mutating live DOM children
+    const liveNode = document.createElement('div')
+    liveNode.setAttribute('data-element-id', 'el-mask')
+    const childSpan = document.createElement('span')
+    childSpan.textContent = '09012345678'
+    liveNode.appendChild(childSpan)
+    document.body.appendChild(liveNode)
+
+    try {
+      vi.mocked(generateStatelessPdf).mockRejectedValueOnce(new Error('HTTP 500'))
+      await act(async () => {
+        await result.current.doExportPdf(variant)
+      })
+      expect(exportReportToPdf).toHaveBeenCalledWith(
+        expect.any(Array),
+        expect.stringContaining('社外向け'),
+        expect.anything(),
+        variant,
+      )
+      // Live React DOM child node MUST remain intact
+      expect(liveNode.firstChild).toBe(childSpan)
+      expect(childSpan.textContent).toBe('09012345678')
+    } finally {
+      liveNode.remove()
+    }
+  })
 })

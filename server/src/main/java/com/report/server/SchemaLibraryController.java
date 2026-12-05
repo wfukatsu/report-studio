@@ -300,7 +300,7 @@ public final class SchemaLibraryController {
             envelope.put("visibility", visibility);
             envelope.set("definition", definition);
 
-            repo.putWithinTx(tx, id, MAPPER.writeValueAsString(envelope));
+            repo.putWithinTx(tx, id, MAPPER.writeValueAsString(envelope), createdBy);
             tx.commit();
 
             ctx.contentType("application/json");

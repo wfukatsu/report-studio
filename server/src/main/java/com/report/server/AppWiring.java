@@ -176,10 +176,6 @@ public final class AppWiring {
         v2SubmitLimiter = new RateLimiter(5, 60_000L);
         v2ExportLimiter = new RateLimiter(3, 60_000L);
 
-        // Admin controllers
-        adminUserCtrl = new AdminUserController(userRepo);
-        adminServerCtrl = new AdminServerController(Path.of("scalardb.properties"));
-
         // Controllers — AUTH_MODE picks local / oidc / both (#499)
         OidcConfig oidcConfig = OidcConfig.fromEnv();
         AuthMode authMode = AuthMode.resolve(System.getenv(), oidcConfig);
@@ -199,11 +195,23 @@ public final class AppWiring {
             oidcCtrl = null;
             log.info("Auth mode {}: local login only", authMode.id());
         }
+
+        // Admin controllers — wired with session + OIDC bearer revocation callback (#552)
+        adminUserCtrl =
+                new AdminUserController(
+                        userRepo,
+                        userId -> {
+                            authCtrl.invalidateSessionsFor(userId);
+                            if (oidcCtrl != null) oidcCtrl.invalidateBearerCacheFor(userId);
+                        });
+        adminServerCtrl = new AdminServerController(Path.of("scalardb.properties"));
+
         // API token (PAT) authentication (#195)
         apiTokenRepo = new JsonBlobRepository(factory, txManager, NAMESPACE, "api_tokens");
         apiTokenRepo.ensureTable();
         apiTokenCtrl = new ApiTokenController(authCtrl, userRepo, apiTokenRepo);
-        bindingCtrl = new GenericJsonController(bindingTreeRepo, "binding-tree", "{}");
+        bindingCtrl =
+                new GenericJsonController(bindingTreeRepo, "binding-tree", "{}", v2DefinitionsRepo);
         formSessionManager = new FormSessionManager();
         publicFormCtrl =
                 new PublicFormController(
@@ -312,6 +320,7 @@ public final class AppWiring {
         authCtrl.shutdown();
         formSessionManager.shutdown();
         jobTtlReaper.close();
+        pdfJobCtrl.shutdown();
         batchPdfOrchestrator.shutdown();
         jobExecutor.shutdown();
         pdfExecutor.shutdown();

@@ -8,7 +8,7 @@ import type { OutputVariant } from '@/types'
 import { useReportStore } from '@/store/reportStore'
 import { exportReportToPdf, exportReportToPdfBlob, exportPageToPng, collectAutoFieldModels } from '@/lib/exportUtils'
 import { runValidation } from '@/lib/validationRunner'
-import { applyVariant, applyPartialMask } from '@/lib/variantApplicator'
+import { applyVariant } from '@/lib/variantApplicator'
 import { resolveCurrentData } from '@/hooks/useResolvedData'
 import { buildReportCsv } from '@/lib/reportCsvExport'
 
@@ -61,12 +61,13 @@ export function useToolbarExport({
     setIsExporting(true)
     const { definition } = useReportStore.getState()
     const filename = variant ? `${reportName}_${variant.name}.pdf` : `${reportName}.pdf`
+    const dataJson = resolveCurrentData()
 
     try {
-      const maskedDefinition = { ...definition, pages: applyVariant(definition.pages, variant) }
-      const defJson = JSON.parse(JSON.stringify(maskedDefinition)) as Record<string, unknown>
-      const dataJson = resolveCurrentData()
-      const blob = await generateStatelessPdf(defJson, dataJson)
+      // Send the unmangled definition + variantId so the server applies masking
+      // after resolving dynamic bindings & calculations via VariantContext (#554).
+      const defJson = JSON.parse(JSON.stringify(definition)) as Record<string, unknown>
+      const blob = await generateStatelessPdf(defJson, dataJson, variant?.id)
       downloadBlob(blob, filename)
       // The client-side fallback's finally below never runs on this path, so the
       // flag must be reset here — otherwise every export button stays disabled
@@ -81,38 +82,17 @@ export function useToolbarExport({
       console.warn('Server-side PDF failed, falling back to client-side rendering', err)
     }
 
-    const hiddenNodes: HTMLElement[] = []
-    const maskedNodes: Array<{ node: HTMLElement; original: string }> = []
-    if (variant) {
-      for (const id of variant.hiddenElementIds) {
-        const node = document.querySelector<HTMLElement>(`[data-element-id="${id}"]`)
-        if (node) { node.style.visibility = 'hidden'; hiddenNodes.push(node) }
-      }
-      for (const rule of variant.maskingRules) {
-        const node = document.querySelector<HTMLElement>(`[data-element-id="${rule.targetElementId}"]`)
-        if (node) {
-          const original = node.innerText
-          maskedNodes.push({ node, original })
-          // Reuse the shared masking algorithm — defined once in variantApplicator (issue #61)
-          if (rule.type === 'fullReplace') {
-            node.innerText = rule.replaceValue ?? ''
-          } else if (rule.type === 'partial') {
-            node.innerText = applyPartialMask(original, rule.keepFirst, rule.keepLast)
-          }
-        }
-      }
-    }
     try {
       const els = canvasRefs.map((r) => r.current).filter((el): el is HTMLDivElement => el !== null)
-      // Auto-field values come from the (masked) element models, not DOM reverse-mapping (issue #61)
-      const maskedDef = { ...definition, pages: applyVariant(definition.pages, variant) }
-      await exportReportToPdf(els, filename, collectAutoFieldModels(maskedDef))
+      // Auto-field values come from the (masked) element models, not DOM reverse-mapping (issue #61).
+      // Variant visibility/masking is applied inside html2canvas's onclone callback on the cloned
+      // DOM — never mutating React's live DOM tree (#554).
+      const maskedDef = { ...definition, pages: applyVariant(definition.pages, variant, dataJson) }
+      await exportReportToPdf(els, filename, collectAutoFieldModels(maskedDef), variant)
       toast.warning(t('toast.pdfFallback'), { duration: 10000 })
     } catch (_err) {
       toast.error(t('toast.exportFailed'), { duration: 8000 })
     } finally {
-      for (const node of hiddenNodes) { node.style.visibility = '' }
-      for (const { node, original } of maskedNodes) { node.innerText = original }
       setIsExporting(false)
     }
   }

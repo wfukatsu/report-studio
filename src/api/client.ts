@@ -7,6 +7,8 @@
  * - Exports type-guards `isApiError` and `isNetworkError` for narrowing in catch blocks
  */
 import { z, ZodSchema } from 'zod'
+import { notifyUnauthorizedIfNeeded } from './authEvents'
+export { setOnUnauthorized } from './authEvents'
 
 // ---------------------------------------------------------------------------
 // Error types
@@ -66,15 +68,17 @@ export function isResponseValidationError(e: unknown): e is ResponseValidationEr
 // ---------------------------------------------------------------------------
 
 const ApiErrorBodySchema = z.object({
+  error: z.string().optional(),
   message: z.string().optional(),
   code: z.string().optional(),
+  correlationId: z.string().optional(),
   /** Fine-grained validation code alongside the generic `code` (#412). */
   detailCode: z.string().optional(),
 })
 
 export function parseApiErrorBody(
   err: ApiError,
-): { message?: string; code?: string; detailCode?: string } | null {
+): { error?: string; message?: string; code?: string; correlationId?: string; detailCode?: string } | null {
   return ApiErrorBodySchema.safeParse(err.body).data ?? null
 }
 
@@ -104,6 +108,7 @@ export async function apiFetch<T>(
   }
 
   if (!res.ok) {
+    notifyUnauthorizedIfNeeded(path, res.status)
     const body = await res.json().catch(() => null)
     throw new ApiError(res.status, body, `HTTP ${res.status}: ${res.statusText}`)
   }
@@ -152,6 +157,7 @@ export async function apiFetchBlobWithFilename(
     throw new NetworkError('Network request failed', { cause })
   }
   if (!res.ok) {
+    notifyUnauthorizedIfNeeded(path, res.status)
     const body = await res.json().catch(() => null)
     throw new ApiError(res.status, body, `HTTP ${res.status}: ${res.statusText}`)
   }

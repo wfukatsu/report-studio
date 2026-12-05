@@ -2,6 +2,7 @@ import { useShallow } from 'zustand/shallow'
 import { useTranslation } from 'react-i18next'
 import { useReportStore, selectActivePage, flattenPageElements } from '@/store/reportStore'
 import { ZoomControl } from './ZoomControl'
+import { SaveStatusIndicator } from './SaveStatusIndicator'
 
 interface Props {
   containerRef: React.RefObject<HTMLDivElement | null>
@@ -35,12 +36,15 @@ export function EditorStatusBar({ containerRef }: Props) {
       ) : (
         <span className="italic opacity-60">{t('common.editorStatusBar.noSelection')}</span>
       )}
-      <ZoomControl
-        zoom={editorZoom}
-        onSetZoom={setEditorZoom}
-        containerRef={containerRef}
-        page={activePage}
-      />
+      <div className="ml-auto flex items-center gap-3">
+        <SaveStatusIndicator />
+        <ZoomControl
+          zoom={editorZoom}
+          onSetZoom={setEditorZoom}
+          containerRef={containerRef}
+          page={activePage}
+        />
+      </div>
     </div>
   )
 }
