@@ -366,9 +366,14 @@ public final class ApiRoutes {
         // Cross-template issued-documents view (#190)
         config.routes.get("/api/v2/documents", w.formResponseCtrl::listDocuments);
 
-        // V2 template export/thumbnail (import is registered above, ahead of {id})
+        // V2 template export/thumbnail/outline/ops/preview (import is registered above, ahead of
+        // {id})
         config.routes.get("/api/v2/templates/{id}/export", w.exportCtrl::export);
         config.routes.get("/api/v2/templates/{id}/thumbnail", w.thumbnailCtrl::get);
+        config.routes.get("/api/v2/templates/{id}/outline", w.templateOpsCtrl::outline);
+        config.routes.patch("/api/v2/templates/{id}/ops", w.templateOpsCtrl::patchOps);
+        config.routes.post(
+                "/api/v2/templates/{id}/render-preview", w.renderPreviewCtrl::renderPreview);
 
         // V2 template PDF generation
         config.routes.post("/api/v2/templates/{id}/pdf", w.pdfCtrl::generate);

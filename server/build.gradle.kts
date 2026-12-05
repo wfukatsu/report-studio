@@ -87,12 +87,16 @@ tasks.register<JavaExec>("seed") {
     workingDir = rootProject.projectDir
 }
 
-// Bundle the shared ReportDefinition limits (single source at ../schemas)
-// into resources so ReportDefinitionValidator reads the same file as the
-// frontend Zod schema (issue #52).
+// Bundle the shared schemas (single source at ../schemas) into resources so
+// ReportDefinitionValidator and TemplateOpsApplier read the exact same files as
+// the frontend Zod schema and CLI (issues #52, #415).
 tasks.processResources {
     from(project.projectDir.resolve("../schemas")) {
-        include("report-definition-limits.json")
+        include(
+            "report-definition-limits.json",
+            "element-types.json",
+            "shared-constants.json",
+        )
     }
 }
 

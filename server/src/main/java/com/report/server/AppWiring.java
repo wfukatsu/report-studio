@@ -68,6 +68,8 @@ public final class AppWiring {
     final PdfController pdfCtrl;
     final TemplateExportController exportCtrl;
     final ThumbnailController thumbnailCtrl;
+    final TemplateOpsController templateOpsCtrl;
+    final RenderPreviewController renderPreviewCtrl;
     final SchemaInferController schemaInferCtrl;
     final PdfJobController pdfJobCtrl;
     final StatelessPdfController statelessPdfCtrl;
@@ -274,6 +276,10 @@ public final class AppWiring {
         pdfCtrl = new PdfController(v2DefinitionsRepo, pdfExecutor);
         exportCtrl = new TemplateExportController(v2DefinitionsRepo, new RateLimiter(10, 60_000L));
         thumbnailCtrl = new ThumbnailController(v2DefinitionsRepo, pdfExecutor);
+        templateOpsCtrl = new TemplateOpsController(v2DefinitionsRepo, versionCtrl);
+        renderPreviewCtrl =
+                new RenderPreviewController(
+                        v2DefinitionsRepo, pdfExecutor, new RateLimiter(10, 10_000L));
         schemaInferCtrl = new SchemaInferController();
         pdfJobCtrl = new PdfJobController(v2DefinitionsRepo, jobRepo, pdfExecutor);
         statelessPdfCtrl = new StatelessPdfController(pdfExecutor);

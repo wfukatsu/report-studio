@@ -36,10 +36,10 @@ import { parseArgs, createConfig, flagValue } from './lib/config.mjs'
 import { out, err, die, printJson, pad, sleep } from './lib/output.mjs'
 import { createClient } from './lib/http.mjs'
 import {
-  unwrapEnvelope, buildSummary, formatSummary, buildOutline, formatOutline,
+  unwrapEnvelope, buildSummary, formatSummary, formatOutline,
 } from './lib/projection.mjs'
-import { saveHandles, resolveElementRef, pruneHandles } from './lib/handles.mjs'
-import { applyOps, checkInvariants, OpsError } from './lib/ops.mjs'
+import { saveHandles, resolveOpsHandles, pruneHandles } from './lib/handles.mjs'
+import { checkInvariants } from './lib/ops.mjs'
 
 // ---------------------------------------------------------------------------
 // Config
@@ -168,16 +168,27 @@ async function cmdTemplateSummary(id) {
 
 async function cmdTemplateOutline(id) {
   if (!id) die('テンプレートIDを指定してください: templates outline <id> [--page N]')
-  const { definition, meta } = await fetchTemplate(id)
   const pageArg = flagValue(flags, 'page')
-  const outline = buildOutline(definition, {
-    pageFilter: pageArg === undefined ? undefined : Number(pageArg),
-  })
+  const query = pageArg === undefined ? '' : `?page=${encodeURIComponent(String(pageArg))}`
+  const res = await api('GET', `/api/v2/templates/${encodeURIComponent(id)}/outline${query}`)
+  const map = res.handleMap ?? {}
+  const outline = {
+    groups: res.groups ?? [],
+    map,
+    total: res.elements?.total ?? 0,
+  }
+  const meta = {
+    id: res.id ?? id,
+    name: res.name ?? '',
+    visibility: res.visibility ?? '',
+    updatedAt: res.updatedAt ?? '',
+    pageCount: res.pageCount ?? 0,
+  }
   // Persist the handle map so `templates edit --ops` can accept e1/e2/… later.
-  const handleFile = saveHandles(config, id, meta.updatedAt, outline.map)
+  const handleFile = saveHandles(config, id, meta.updatedAt, map)
   pruneHandles(config)
-  if (JSON_OUT) return printJson({ meta, ...outline, handleFile })
-  out(formatOutline({ ...meta, pageCount: (definition.pages ?? []).length }, outline, handleFile))
+  if (JSON_OUT) return printJson({ ...res, handleFile })
+  out(formatOutline(meta, outline, handleFile))
 }
 
 async function cmdTemplateCreate(name) {
@@ -258,7 +269,7 @@ async function cmdVersionsRestore(id, versionId) {
 }
 
 async function cmdTemplateEdit(id) {
-  if (!id) die('使い方: templates edit <id> --ops ops.json [--expect-updated-at <iso>] [--dry-run]')
+  if (!id) die('使い方: templates edit <id> --ops ops.json [--expect-updated-at <iso>] [--dry-run] [--no-snapshot]')
   const opsFile = flagValue(flags, 'ops')
   if (!opsFile) die('--ops <file.json> を指定してください（{"ops":[…]} 形式）。')
 
@@ -268,49 +279,40 @@ async function cmdTemplateEdit(id) {
   } catch (e) {
     die(`ops ファイルを読めません (${opsFile}): ${e.message}`)
   }
-  const ops = Array.isArray(parsed) ? parsed : parsed.ops
-
-  const { definition, meta } = await fetchTemplate(id)
-  const expected = flagValue(flags, 'expect-updated-at')
-  if (expected && expected !== meta.updatedAt) {
-    die(
-      `[VERSION_CONFLICT] テンプレートは更新されています（期待 ${expected} / 現在 ${meta.updatedAt}）。\n` +
-        `  → \`templates outline ${id}\` で取り直して再実行してください。`,
-    )
+  const rawOps = Array.isArray(parsed) ? parsed : parsed.ops
+  const explicitExpected = flagValue(flags, 'expect-updated-at')
+  const resolved = resolveOpsHandles(config, id, rawOps, explicitExpected)
+  if (!resolved.ok) {
+    die(`ops のハンドル解決に失敗しました:\n  ${resolved.errors.join('\n  ')}`)
   }
 
-  let result
-  try {
-    result = applyOps(definition, ops, (ref) => resolveElementRef(config, id, ref, meta.updatedAt))
-  } catch (e) {
-    if (e instanceof OpsError) die(`ops の適用に失敗しました:\n  ${e.errors.join('\n  ')}`)
-    throw e
+  // When short handles (e1, e2...) were resolved, also forward their outline updatedAt
+  // as optimistic lock so stale handles are rejected atomically by the server.
+  const expectedUpdatedAt = explicitExpected || resolved.handleUpdatedAt || undefined
+  const body = {
+    ops: resolved.ops,
+    dryRun: Boolean(flags['dry-run']),
+    autoSnapshot: !flags['no-snapshot'],
+    ...(expectedUpdatedAt ? { expectedUpdatedAt } : {}),
   }
 
-  for (const line of result.diff) out(`  ${line}`)
-  for (const w of result.warnings) err(`  ⚠ ${w}`)
+  const res = await api('PATCH', `/api/v2/templates/${encodeURIComponent(id)}/ops`, { body })
+  const applied = res.applied ?? []
+  const warnings = res.warnings ?? []
 
-  if (flags['dry-run']) {
-    return out(`✓ dry-run: ${result.diff.length} 件の変更を検証しました（保存していません）`)
+  if (JSON_OUT) return printJson(res)
+  for (const a of applied) out(`  ${a.summary ?? a.op}`)
+  for (const w of warnings) err(`  ⚠ ${w}`)
+
+  if (res.dryRun) {
+    return out(`✓ dry-run: ${applied.length} 件の変更を検証しました（保存していません）`)
   }
-
-  // Snapshot BEFORE the PUT — `templates edit` overwrites in place and the server
-  // has no undo. Opt-out rather than opt-in: the failure mode we are guarding
-  // against is precisely forgetting to snapshot, and a safety net you have to
-  // remember is not a safety net.
-  if (!flags['no-snapshot']) {
-    const v = await snapshotVersion(id)
-    out(`  変更前の状態を ${v.id} として保存しました（復元: templates versions restore ${id} ${v.id}）`)
+  if (res.snapshotVersionId) {
+    out(`  変更前の状態を ${res.snapshotVersionId} として保存しました（復元: templates versions restore ${id} ${res.snapshotVersionId}）`)
   }
-
-  const saved = await api('PUT', `/api/v2/templates/${encodeURIComponent(id)}`, {
-    body: { formatVersion: 2, definition },
-  })
-  const newMeta = unwrapEnvelope(saved).meta
-  // Element IDs may have changed; the stale handle map must not be reused.
-  saveHandles(config, id, newMeta.updatedAt, {})
-  if (JSON_OUT) return printJson({ id, updatedAt: newMeta.updatedAt, diff: result.diff, warnings: result.warnings })
-  out(`✓ ${result.diff.length} ops 適用 → ${id} (updatedAt=${newMeta.updatedAt})`)
+  // Element IDs may have changed; invalidate stale handle map.
+  saveHandles(config, id, res.updatedAt, {})
+  out(`✓ ${applied.length} ops 適用 → ${id} (updatedAt=${res.updatedAt})`)
   out(`  ハンドルは無効化されました。再編集の前に \`templates outline ${id}\` を実行してください。`)
 }
 
@@ -493,18 +495,92 @@ function warnIfBlankPdf(file) {
 }
 
 async function cmdPdf(id) {
-  if (!id) die('テンプレートIDを指定してください: pdf <templateId> [--data data.json] [--out file.pdf]')
-  let body = {}
+  if (!id) die('テンプレートIDを指定してください: pdf <templateId> [--data data.json] [--variant <id>] [--out file.pdf]')
+  const body = {}
   if (flags.data) {
-    const testData = JSON.parse(readFileSync(flags.data, 'utf8'))
-    body = { testData }
+    body.testData = JSON.parse(readFileSync(flags.data, 'utf8'))
   }
+  const variantId = flagValue(flags, 'variant')
+  if (variantId) body.variantId = variantId
   const res = await api('POST', `/api/v2/templates/${encodeURIComponent(id)}/pdf`, { body, raw: true })
   if (!res.ok) die(`PDF生成に失敗しました (HTTP ${res.status})`)
   const file = flags.out || join(config.artifactDir, `${id}.pdf`)
   await streamToFile(res, file)
   warnIfBlankPdf(file)
   out(`✓ PDFを生成しました → ${file} (${statSync(file).size} bytes)`)
+}
+
+async function cmdExcel(id) {
+  if (!id) die('テンプレートIDを指定してください: excel <templateId> [--data data.json] [--out file.xlsx]')
+  const { definition } = await fetchTemplate(id)
+  const data = flags.data ? JSON.parse(readFileSync(flags.data, 'utf8')) : {}
+  const res = await api('POST', '/api/v2/excel/generate', {
+    body: { template: definition, data },
+    raw: true,
+  })
+  if (!res.ok) die(`Excel生成に失敗しました (HTTP ${res.status})`)
+  const file = flags.out || join(config.artifactDir, `${id}.xlsx`)
+  await streamToFile(res, file)
+  out(`✓ Excelを生成しました → ${file} (${statSync(file).size} bytes)`)
+}
+
+async function cmdPreview(id) {
+  if (!id) die('テンプレートIDを指定してください: preview <templateId> [--data d.json] [--variant <id>] [--page N] [--dpi N] [--format jpeg|png] [--out file.jpg]')
+  const body = {}
+  if (flags.data) body.data = JSON.parse(readFileSync(flags.data, 'utf8'))
+  const variantId = flagValue(flags, 'variant')
+  if (variantId) body.variantId = variantId
+  const page = flagValue(flags, 'page')
+  if (page !== undefined) body.page = Number(page)
+  const dpi = flagValue(flags, 'dpi')
+  if (dpi !== undefined) body.dpi = Number(dpi)
+  const format = flagValue(flags, 'format') || 'jpeg'
+  body.format = format
+
+  const res = await api('POST', `/api/v2/templates/${encodeURIComponent(id)}/render-preview`, { body, raw: true })
+  if (!res.ok) die(`プレビュー生成に失敗しました (HTTP ${res.status})`)
+  const ext = format === 'png' ? 'png' : 'jpg'
+  const file = flags.out || join(config.artifactDir, `${id}-p${body.page ?? 1}.${ext}`)
+  await streamToFile(res, file)
+  const totalPages = res.headers.get('x-total-pages') ?? '?'
+  const pageNum = res.headers.get('x-page-number') ?? String(body.page ?? 1)
+  const pdfBytes = Number(res.headers.get('x-pdf-bytes') ?? 0)
+  if (JSON_OUT) {
+    return printJson({ file, page: Number(pageNum), totalPages: Number(totalPages), pdfBytes, imageBytes: statSync(file).size })
+  }
+  out(`✓ プレビュー画像 → ${file} (page ${pageNum}/${totalPages}, pdf=${pdfBytes} bytes)`)
+  if (pdfBytes > 0 && pdfBytes < EMPTY_PDF_BYTES) {
+    err(`⚠ 元の PDF が ${pdfBytes} バイトしかありません — 白紙の可能性があります。`)
+  }
+}
+
+async function cmdDocumentsList() {
+  const status = flagValue(flags, 'status')
+  const query = status ? `?status=${encodeURIComponent(status)}` : ''
+  const res = await api('GET', `/api/v2/documents${query}`)
+  const items = Array.isArray(res) ? res : (res.items || [])
+  if (JSON_OUT) return printJson(items)
+  if (items.length === 0) return out('発行文書がありません。')
+  out(pad('RESPONSE ID', 38) + pad('状態', 10) + pad('文書番号', 18) + 'テンプレート')
+  for (const d of items) {
+    out(pad(d.id ?? '', 38) + pad(d.status ?? '', 10) + pad(d.documentNumber ?? '', 18) + (d.templateName ?? d.templateId ?? ''))
+  }
+}
+
+async function cmdProductsList() {
+  const res = await api('GET', '/api/v1/products')
+  const items = Array.isArray(res) ? res : (res.products || res.items || [])
+  if (JSON_OUT) return printJson(items)
+  if (items.length === 0) return out('商品がありません。')
+  out(pad('CODE', 16) + pad('商品名', 26) + pad('単価', 12) + 'カテゴリ')
+  for (const p of items) {
+    out(pad(p.code ?? '', 16) + pad(p.name ?? '', 26) + pad(String(p.unitPrice ?? ''), 12) + (p.category ?? ''))
+  }
+}
+
+async function cmdTenantGet() {
+  const res = await api('GET', '/api/v2/tenant')
+  printJson(res)
 }
 
 async function cmdBatch(id) {
@@ -760,10 +836,17 @@ function printHelp() {
   schema list                 スキーマライブラリ一覧
   schema infer --data s.json  サンプル JSON からスキーマ推論
 
-出力:
-  pdf <id>                    単票PDF生成  --data data.json --out file.pdf
+出力・視覚検証:
+  pdf <id>                    単票PDF生成  --data data.json --variant <vid> --out file.pdf
+  excel <id>                  Excel生成    --data data.json --out file.xlsx
+  preview <id>                実データ/バリアント適用済みページ画像  --data --variant --page N --dpi N --format jpeg|png --out file.jpg
   batch <id> --csv rows.csv   CSVから一括PDF  --out dir/
                               ファイル名: --filename-template "{col}_{date}.pdf" または --name <col>
+
+発行文書・マスタ:
+  documents list              テンプレート横断の発行文書一覧  --status <draft|issued|sent|void>
+  products list               商品マスター一覧
+  tenant get                  テナント情報取得
 
 回答・ステータス:
   responses list <id>         回答一覧（ステータス付き）
@@ -835,7 +918,18 @@ async function main() {
       if (sub === 'infer') return cmdSchemaInfer()
       return die(`不明なサブコマンド: schema ${sub ?? ''}`)
     case 'pdf': return cmdPdf(sub)
+    case 'excel': return cmdExcel(sub)
+    case 'preview': return cmdPreview(sub)
     case 'batch': return cmdBatch(sub)
+    case 'documents':
+      if (sub === 'list') return cmdDocumentsList()
+      return die(`不明なサブコマンド: documents ${sub ?? ''}`)
+    case 'products':
+      if (sub === 'list') return cmdProductsList()
+      return die(`不明なサブコマンド: products ${sub ?? ''}`)
+    case 'tenant':
+      if (sub === 'get') return cmdTenantGet()
+      return die(`不明なサブコマンド: tenant ${sub ?? ''}`)
     case 'responses':
       if (sub === 'list') return cmdResponsesList(positionals[2])
       if (sub === 'status') return cmdResponseStatus(positionals[2], positionals[3], positionals[4])
