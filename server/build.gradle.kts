@@ -56,7 +56,7 @@ dependencies {
     implementation("org.apache.commons:commons-jexl3:3.7.1")
 
     // Apache POI — Excel export (SXSSF streaming workbook)
-    implementation("org.apache.poi:poi-ooxml:5.5.1")
+    implementation("org.apache.poi:poi-ooxml:6.0.0")
 
     // Logging (#274): logback with pattern console output by default; LOG_FORMAT=json
     // switches to logstash JSON encoding via a <define>d appender name
