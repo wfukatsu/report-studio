@@ -59,30 +59,33 @@ public final class JobController {
         }
 
         String contentType = ctx.contentType() != null ? ctx.contentType() : "";
-
-        if (contentType.contains("multipart/form-data")) {
-            submitWithCsv(ctx);
-        } else {
-            submitJson(ctx);
+        boolean handedOff = false;
+        try {
+            if (contentType.contains("multipart/form-data")) {
+                handedOff = submitWithCsv(ctx);
+            } else {
+                handedOff = submitJson(ctx);
+            }
+        } finally {
+            if (!handedOff) limiter.release();
         }
     }
 
     /** Submit a batch job from JSON body: { templateId, rowCount } */
-    private void submitJson(Context ctx) {
+    private boolean submitJson(Context ctx) {
         var body = ctx.bodyAsClass(Map.class);
-        String templateId = (String) body.get("templateId");
+        Object rawTemplateId = body.get("templateId");
+        String templateId = rawTemplateId instanceof String s ? s : null;
         if (templateId == null || templateId.isBlank()) {
-            limiter.release();
             ApiError.respond(
                     ctx, HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "templateId is required");
-            return;
+            return false;
         }
 
         if (!templateId.matches("^[a-zA-Z0-9_-]{1,128}$")) {
-            limiter.release();
             ApiError.respond(
                     ctx, HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Invalid templateId format");
-            return;
+            return false;
         }
 
         int rowCount = 1;
@@ -91,11 +94,11 @@ public final class JobController {
             rowCount = Math.max(1, Math.min(n.intValue(), MAX_ROW_COUNT));
         }
 
+        Principal submitter = ctx.attribute("principal");
+        String owner = submitter != null && !submitter.isAnonymous() ? submitter.userId() : null;
         String jobId = "job-" + UUID.randomUUID();
-        long now = System.currentTimeMillis();
         JobRecord record =
-                new JobRecord(
-                        jobId, templateId, JobRecord.PENDING, rowCount, 0, 0, null, now, now, 0);
+                JobRecord.create(jobId, templateId, JobRecord.TYPE_V1_BATCH, owner, rowCount, 0);
         jobRepo.save(record);
 
         int finalRowCount = rowCount;
@@ -123,34 +126,32 @@ public final class JobController {
                 jobId,
                 templateId,
                 finalRowCount);
+        return true;
     }
 
     /** Submit a batch job with CSV data: multipart form with templateId + csv file */
-    private void submitWithCsv(Context ctx) {
+    private boolean submitWithCsv(Context ctx) {
         String templateId = ctx.formParam("templateId");
         if (templateId == null || templateId.isBlank()) {
-            limiter.release();
             ApiError.respond(
                     ctx, HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "templateId is required");
-            return;
+            return false;
         }
 
         if (!templateId.matches("^[a-zA-Z0-9_-]{1,128}$")) {
-            limiter.release();
             ApiError.respond(
                     ctx, HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Invalid templateId format");
-            return;
+            return false;
         }
 
         UploadedFile csvFile = ctx.uploadedFile("csv");
         if (csvFile == null) {
-            limiter.release();
             ApiError.respond(
                     ctx,
                     HttpStatus.BAD_REQUEST,
                     "VALIDATION_ERROR",
                     "CSV file is required (field name: csv)");
-            return;
+            return false;
         }
 
         List<Map<String, String>> rows;
@@ -158,28 +159,25 @@ public final class JobController {
             String csvText = new String(csvFile.content().readAllBytes(), StandardCharsets.UTF_8);
             rows = CsvDataSource.parse(csvText);
         } catch (IllegalArgumentException e) {
-            limiter.release();
             ApiError.respond(ctx, HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", e.getMessage());
-            return;
+            return false;
         } catch (IOException e) {
-            limiter.release();
             ApiError.respond(
                     ctx, HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Failed to read CSV file");
-            return;
+            return false;
         }
 
         if (rows.isEmpty()) {
-            limiter.release();
             ApiError.respond(
                     ctx, HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "CSV contains no data rows");
-            return;
+            return false;
         }
 
+        Principal submitter = ctx.attribute("principal");
+        String owner = submitter != null && !submitter.isAnonymous() ? submitter.userId() : null;
         String jobId = "job-" + UUID.randomUUID();
-        long now = System.currentTimeMillis();
         JobRecord record =
-                new JobRecord(
-                        jobId, templateId, JobRecord.PENDING, rows.size(), 0, 0, null, now, now, 0);
+                JobRecord.create(jobId, templateId, JobRecord.TYPE_V1_BATCH, owner, rows.size(), 0);
         jobRepo.save(record);
 
         executor.submit(
@@ -208,15 +206,17 @@ public final class JobController {
                 jobId,
                 templateId,
                 rows.size());
+        return true;
     }
 
     /** GET /api/v1/jobs — list V1 batch jobs (V2 jobs share the store but not this API) */
     public void list(Context ctx) {
-        // Paginate the v1 job list (#210): the previous version returned every job unbounded.
+        // Paginate the v1 job list (#210) and scope by owner (#552).
         // Newest first; total count is surfaced via X-Total-Count so paging isn't silent.
         List<JobRecord> all =
                 jobRepo.listAll().stream()
                         .filter(JobRecord::isV1)
+                        .filter(j -> canAccess(ctx, j))
                         .sorted(java.util.Comparator.comparingLong(JobRecord::createdAt).reversed())
                         .toList();
         int offset = Math.max(0, parseIntParam(ctx.queryParam("offset"), 0));
@@ -324,7 +324,7 @@ public final class JobController {
         if (jobId == null) return;
 
         var job = jobRepo.findById(jobId).filter(JobRecord::isV1);
-        if (job.isEmpty()) {
+        if (job.isEmpty() || !canAccess(ctx, job.get())) {
             ApiError.respond(ctx, HttpStatus.NOT_FOUND, "NOT_FOUND", "Job not found");
             return;
         }
@@ -344,7 +344,7 @@ public final class JobController {
         if (jobId == null) return;
 
         var job = jobRepo.findById(jobId).filter(JobRecord::isV1);
-        if (job.isEmpty()) {
+        if (job.isEmpty() || !canAccess(ctx, job.get())) {
             ApiError.respond(ctx, HttpStatus.NOT_FOUND, "NOT_FOUND", "Job not found");
             return;
         }
@@ -366,7 +366,7 @@ public final class JobController {
         if (jobId == null) return;
 
         var job = jobRepo.findById(jobId).filter(JobRecord::isV1);
-        if (job.isEmpty()) {
+        if (job.isEmpty() || !canAccess(ctx, job.get())) {
             ApiError.respond(ctx, HttpStatus.NOT_FOUND, "NOT_FOUND", "Job not found");
             return;
         }

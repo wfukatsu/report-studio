@@ -198,6 +198,23 @@ public final class BatchPdfOrchestrator {
                     continue;
                 }
                 JsonNode resp = MAPPER.readTree(respOpt.get());
+                String respTemplateId = resp.path("templateId").asText("");
+                if (!templateId.equals(respTemplateId)) {
+                    log.warn(
+                            "Batch PDF job {} rejected cross-template response {} (expected template={}, actual={})",
+                            batchJobId,
+                            input.responseId(),
+                            templateId,
+                            respTemplateId);
+                    failedCount.incrementAndGet();
+                    String fn =
+                            OutputFilenameTemplate.uniqueName(
+                                    usedNames, seqStr + "_" + dateStr + ".pdf");
+                    futures.add(
+                            CompletableFuture.completedFuture(
+                                    new PdfResult(label, fn, null, "Response not found")));
+                    continue;
+                }
                 JsonNode d = resp.path("data");
                 dataNode = (d.isObject()) ? (ObjectNode) d : MAPPER.createObjectNode();
                 documentNumber = resp.path("documentNumber").asText("");

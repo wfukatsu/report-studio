@@ -220,9 +220,11 @@ public final class TemplateController {
                     unknownKinds);
         }
 
-        // Preserve created_at and created_by from existing envelope, and verify ownership
+        // Preserve created_at, created_by, and visibility from existing envelope, and verify
+        // ownership
         long createdAt = System.currentTimeMillis();
         String createdBy = null;
+        String visibility = "private";
         var stored = definitionsRepo.get(id);
         if (stored.isPresent()) {
             // Ownership check — return 404 (not 403) to prevent template ID enumeration
@@ -235,8 +237,18 @@ public final class TemplateController {
                 createdAt = existingEnvelope.path("created_at").asLong(createdAt);
                 String existing = existingEnvelope.path("created_by").asText(null);
                 if (existing != null && !existing.isBlank()) createdBy = existing;
+                String existingVis = existingEnvelope.path("visibility").asText(null);
+                if (existingVis != null && VALID_VISIBILITY.contains(existingVis)) {
+                    visibility = existingVis;
+                }
             } catch (Exception ignored) {
                 /* use current time */
+            }
+        } else {
+            // New template created via PUT: stamp owner so it is not left ownerless (#552)
+            Principal principal = ctx.attribute("principal");
+            if (principal != null && !principal.isAnonymous()) {
+                createdBy = principal.userId();
             }
         }
 
@@ -252,6 +264,7 @@ public final class TemplateController {
         long now = System.currentTimeMillis();
         ObjectNode envelope = buildEnvelope(id, name, createdAt, now, definition);
         if (createdBy != null) envelope.put("created_by", createdBy);
+        envelope.put("visibility", visibility);
         definitionsRepo.put(id, MAPPER.writeValueAsString(envelope));
 
         ctx.contentType("application/json");
@@ -441,6 +454,22 @@ public final class TemplateController {
         String owner = envelope.path("created_by").asText("");
         if (owner.isEmpty()) return true; // legacy template without created_by — allow all
         return owner.equals(principal.userId());
+    }
+
+    /**
+     * Returns true when the caller may read a template's structure/thumbnail: either the caller
+     * owns it (per {@link #isOwner}) or the template is explicitly {@code shared} / {@code public}.
+     * Malformed envelopes fail closed.
+     */
+    static boolean canRead(Context ctx, String storedEnvelopeJson) {
+        if (isOwner(ctx, storedEnvelopeJson)) return true;
+        try {
+            JsonNode envelope = MAPPER.readTree(storedEnvelopeJson);
+            String vis = envelope.path("visibility").asText("private");
+            return "shared".equals(vis) || "public".equals(vis);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /**

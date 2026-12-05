@@ -163,19 +163,57 @@ public final class AppConfig {
             String allowedOrigin) {
         config.http.maxRequestSize = parseMaxRequestSize(maxRequestSizeEnv);
         int[] devPorts = parseDevPortRange(corsDevPortRangeEnv);
+        boolean includeDevOrigins = allowLocalDevOrigins(allowedOrigin);
         config.bundledPlugins.enableCors(
                 cors ->
                         cors.addRule(
                                 rule -> {
-                                    // Allow local Vite dev server ports (default 5173–5200)
-                                    for (int port = devPorts[0]; port <= devPorts[1]; port++) {
-                                        rule.allowHost("http://localhost:" + port);
+                                    if (includeDevOrigins) {
+                                        // Allow local Vite dev server ports (default 5173–5200)
+                                        for (int port = devPorts[0]; port <= devPorts[1]; port++) {
+                                            rule.allowHost("http://localhost:" + port);
+                                        }
                                     }
                                     if (allowedOrigin != null && !allowedOrigin.isBlank()) {
                                         rule.allowHost(allowedOrigin);
                                     }
                                     rule.allowCredentials = true;
                                 }));
+    }
+
+    /**
+     * Returns {@code true} when local Vite dev origins ({@code http://localhost:5173-5200}) should
+     * be permitted by CORS and CSRF (#552). Enabled when {@code ALLOWED_ORIGIN} is unset/blank or
+     * points to localhost/127.0.0.1; automatically disabled when a non-localhost production origin
+     * is configured.
+     */
+    static boolean allowLocalDevOrigins(String allowedOrigin) {
+        if (allowedOrigin == null || allowedOrigin.isBlank()) return true;
+        try {
+            String host = java.net.URI.create(allowedOrigin.trim()).getHost();
+            return host == null
+                    || "localhost".equalsIgnoreCase(host)
+                    || "127.0.0.1".equals(host)
+                    || "::1".equals(host);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Single source of truth for allowed origins shared by CORS and CSRF (#552). */
+    static boolean isAllowedOrigin(
+            String origin, int serverPort, String allowedOrigin, int[] devPorts) {
+        if (origin == null || origin.isBlank()) return false;
+        if (allowedOrigin != null && !allowedOrigin.isBlank() && origin.equals(allowedOrigin)) {
+            return true;
+        }
+        if (allowLocalDevOrigins(allowedOrigin)) {
+            if (origin.equals("http://localhost:" + serverPort)) return true;
+            for (int port = devPorts[0]; port <= devPorts[1]; port++) {
+                if (origin.equals("http://localhost:" + port)) return true;
+            }
+        }
+        return false;
     }
 
     /**

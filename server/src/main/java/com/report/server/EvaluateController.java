@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.report.server.auth.Principal;
 import com.report.server.auth.RateLimiter;
 import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
@@ -56,7 +57,7 @@ public final class EvaluateController {
      * {results: {key: value}, errors: {key: message}}}
      */
     public void evaluate(Context ctx) throws Exception {
-        if (!rateLimiter.isAllowed(ctx.ip())) {
+        if (!rateLimiter.isAllowed(rateLimitKey(ctx))) {
             ApiError.respond(ctx, 429, "RATE_LIMITED", "Too many requests");
             return;
         }
@@ -167,7 +168,7 @@ public final class EvaluateController {
      * {@code true}. Empty / missing condition = no violation.
      */
     public void validate(Context ctx) throws Exception {
-        if (!rateLimiter.isAllowed(ctx.ip())) {
+        if (!rateLimiter.isAllowed(rateLimitKey(ctx))) {
             ApiError.respond(ctx, 429, "RATE_LIMITED", "Too many requests");
             return;
         }
@@ -227,6 +228,15 @@ public final class EvaluateController {
         response.set("violations", violations);
         ctx.contentType("application/json");
         ctx.result(MAPPER.writeValueAsString(response));
+    }
+
+    /** Per-user rate limit key when authenticated, falling back to resolved client IP (#552). */
+    private static String rateLimitKey(Context ctx) {
+        Principal principal = ctx.attribute("principal");
+        if (principal != null && !principal.isAnonymous() && principal.userId() != null) {
+            return "user:" + principal.userId();
+        }
+        return "ip:" + ClientIp.resolve(ctx);
     }
 
     // ── Package-private helper (used by controller and tests) ─────────────────

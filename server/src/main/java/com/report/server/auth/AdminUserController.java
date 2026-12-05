@@ -6,7 +6,9 @@ import io.javalin.http.Context;
 import io.javalin.http.HttpStatus;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -33,9 +35,15 @@ public final class AdminUserController {
     private static final Pattern USERID_PATTERN = Pattern.compile("^[a-zA-Z0-9._@-]+$");
 
     private final UserRepository userRepo;
+    private final Consumer<String> onUserRevoked;
 
     public AdminUserController(UserRepository userRepo) {
+        this(userRepo, id -> {});
+    }
+
+    public AdminUserController(UserRepository userRepo, Consumer<String> onUserRevoked) {
         this.userRepo = userRepo;
+        this.onUserRevoked = onUserRevoked != null ? onUserRevoked : id -> {};
     }
 
     /** GET /api/v1/admin/users — list all users (passwordHash masked). */
@@ -135,7 +143,7 @@ public final class AdminUserController {
                         displayName != null ? displayName.strip() : userId.strip(),
                         hash,
                         roles);
-        userRepo.save(user);
+        userRepo.saveOrThrow(user);
 
         ctx.status(HttpStatus.CREATED);
         ctx.json(
@@ -224,6 +232,20 @@ public final class AdminUserController {
             return;
         }
 
+        if (user.roles().contains("admin") && !updatedRoles.contains("admin")) {
+            long adminCount =
+                    userRepo.list().stream().filter(u -> u.roles().contains("admin")).count();
+            if (adminCount <= 1) {
+                ApiError.respond(
+                        ctx,
+                        HttpStatus.BAD_REQUEST,
+                        "VALIDATION_ERROR",
+                        "最後の管理者の権限は削除できません",
+                        Map.of("detailCode", "CANNOT_DEMOTE_LAST_ADMIN"));
+                return;
+            }
+        }
+
         UserRecord updated =
                 new UserRecord(
                         user.userId(),
@@ -232,7 +254,14 @@ public final class AdminUserController {
                         updatedRoles,
                         user.provider(),
                         user.externalId());
-        userRepo.save(updated);
+        userRepo.saveOrThrow(updated);
+
+        boolean credentialsOrRolesChanged =
+                !Objects.equals(updatedHash, user.passwordHash())
+                        || !updatedRoles.equals(user.roles());
+        if (credentialsOrRolesChanged) {
+            onUserRevoked.accept(targetId);
+        }
 
         ctx.json(
                 Map.of(
@@ -270,7 +299,8 @@ public final class AdminUserController {
             return;
         }
 
-        userRepo.delete(targetId);
+        userRepo.deleteOrThrow(targetId);
+        onUserRevoked.accept(targetId);
         ctx.status(HttpStatus.NO_CONTENT);
         log.info("Admin deleted user: {}", targetId);
     }

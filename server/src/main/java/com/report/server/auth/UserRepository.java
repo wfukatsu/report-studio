@@ -91,9 +91,24 @@ public final class UserRepository {
     /** Delete a user by userId. */
     public void delete(String userId) {
         try {
-            blob.delete(userId);
+            deleteOrThrow(userId);
         } catch (Exception e) {
             log.error("Failed to delete user {}", userId, e);
+        }
+    }
+
+    /**
+     * Delete a user by userId, propagating store failures (#552).
+     *
+     * @throws JsonBlobRepository.RepositoryException when the delete did not commit
+     */
+    public void deleteOrThrow(String userId) {
+        try {
+            blob.delete(userId);
+        } catch (JsonBlobRepository.RepositoryException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new JsonBlobRepository.RepositoryException("Failed to delete user " + userId, e);
         }
     }
 

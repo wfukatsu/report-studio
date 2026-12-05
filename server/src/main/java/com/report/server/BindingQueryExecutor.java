@@ -63,6 +63,10 @@ final class BindingQueryExecutor {
             ObjectNode errors,
             String correlationId,
             String userId) {
+        if (SystemNamespaces.isProtected(namespace)) {
+            errors.put(groupId, "Access to system namespace is not permitted");
+            return;
+        }
         try {
             // Fetch TableMetadata (uncached — same freshness semantics as before #421)
             TableMetadata meta = gateway.getTableMetadata(namespace, tableName);
@@ -158,6 +162,10 @@ final class BindingQueryExecutor {
             ObjectNode errors,
             String correlationId,
             String userId) {
+        if (SystemNamespaces.isProtected(namespace)) {
+            errors.put(groupId, "Access to system namespace is not permitted");
+            return;
+        }
         try {
             // Fetch TableMetadata first (uncached — same freshness semantics as before #421)
             TableMetadata meta = gateway.getTableMetadata(namespace, tableName);

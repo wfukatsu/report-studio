@@ -309,8 +309,8 @@ class EvaluateControllerTest {
     void evaluate_returns429WhenRateLimitExceeded() throws Exception {
         // Limiter that allows 0 requests immediately
         RateLimiter strict = new RateLimiter(1, 60_000L);
-        // Exhaust the 1 allowed request
-        strict.isAllowed("127.0.0.1");
+        // Exhaust the 1 allowed request (unauthenticated fallback uses ip:<clientIp>)
+        strict.isAllowed("ip:127.0.0.1");
 
         EvaluateController limited = new EvaluateController(strict);
         Context limitCtx = mock(Context.class);
@@ -326,7 +326,7 @@ class EvaluateControllerTest {
     @Test
     void validate_returns429WhenRateLimitExceeded() throws Exception {
         RateLimiter strict = new RateLimiter(1, 60_000L);
-        strict.isAllowed("127.0.0.1");
+        strict.isAllowed("ip:127.0.0.1");
 
         EvaluateController limited = new EvaluateController(strict);
         Context limitCtx = mock(Context.class);

@@ -248,7 +248,7 @@ class SchemaLibraryControllerTest {
         controller.put(ctx);
 
         ArgumentCaptor<String> blobCaptor = ArgumentCaptor.forClass(String.class);
-        verify(repo).putWithinTx(eq(tx), eq("sch-1"), blobCaptor.capture());
+        verify(repo).putWithinTx(eq(tx), eq("sch-1"), blobCaptor.capture(), eq("user-1"));
         verify(tx).commit();
         JsonNode stored = MAPPER.readTree(blobCaptor.getValue());
         assertEquals("改名後", stored.get("name").asText());

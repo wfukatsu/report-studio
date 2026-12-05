@@ -112,7 +112,7 @@ class AdminUserControllerTest {
         controller.create(ctx);
 
         verify(userRepo)
-                .save(
+                .saveOrThrow(
                         argThat(
                                 u ->
                                         u.userId().equals("newuser")
@@ -166,7 +166,7 @@ class AdminUserControllerTest {
 
         controller.delete(ctx);
 
-        verify(userRepo).delete("user1");
+        verify(userRepo).deleteOrThrow("user1");
         verify(ctx).status(HttpStatus.NO_CONTENT);
     }
 
@@ -205,7 +205,7 @@ class AdminUserControllerTest {
         when(ctx2.bodyAsClass(Map.class)).thenReturn(Map.of("displayName", "Alice B."));
         controller.update(ctx2);
         ArgumentCaptor<UserRecord> saved = ArgumentCaptor.forClass(UserRecord.class);
-        verify(userRepo).save(saved.capture());
+        verify(userRepo).saveOrThrow(saved.capture());
         assertEquals("Alice B.", saved.getValue().displayName());
         assertEquals(Set.of("user"), saved.getValue().roles());
         assertEquals("sub-a", saved.getValue().externalId());

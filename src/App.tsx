@@ -19,8 +19,6 @@ import { PropertiesPanel } from '@/components/sidebar/PropertiesPanel'
 import { PagePanel } from '@/components/sidebar/PagePanel'
 import { SchemaFieldsTab } from '@/components/sidebar/SchemaFieldsTab'
 import { PageSettingsPanel } from '@/components/sidebar/PageSettingsPanel'
-import { LoginModal } from '@/components/modals/LoginModal'
-import { useOidcRedirectResult } from '@/hooks/useOidcRedirectResult'
 import { TemplateSelectionModal } from '@/components/modals/TemplateSelectionModal'
 import { LayersPanel } from '@/components/sidebar/LayersPanel'
 import { VersionHistoryPanel } from '@/components/sidebar/VersionHistoryPanel'
@@ -105,7 +103,6 @@ export default function App() {
 
   const previewMode = useReportStore((s) => s.previewMode)
   const livePreviewEnabled = useReportStore((s) => s.livePreviewEnabled)
-  const backendConnected = useReportStore((s) => s.backendConnected)
   const activePageId = useReportStore(selectActivePageId)
   const selectedIds = useReportStore(useShallow((s) => s.selection.selectedElementIds))
 
@@ -155,7 +152,6 @@ export default function App() {
 
   // Clear current template on logout (prevent data leakage between users)
   const currentUser = useReportStore((s) => s.currentUser)
-  const authLoading = useReportStore((s) => s.authLoading)
 
   // Auto-save to localStorage (debounced 1 second) — keyed by userId to prevent cross-user leakage
   const autoSaveKey = getAutoSaveKey(currentUser?.userId)
@@ -192,12 +188,8 @@ export default function App() {
   }, [currentUserId])
   const showRestorePrompt = restoreCandidate && restoreHandledFor !== currentUserId
 
-  // Authenticate on mount — restores existing session or flags as unauthenticated
-  const checkAuth = useReportStore((s) => s.checkAuth)
-  useOidcRedirectResult()
-  useEffect(() => {
-    checkAuth()
-  }, [checkAuth])
+  // Auth bootstrap (checkAuth, useOidcRedirectResult, LoginModal) lives in AppShell
+  // outside <Activity> so it stays active across tab switches (#552).
 
   // Onboarding dismissal is derived per user (see onboardingDismissedBy above),
   // so each user gets the empty-canvas guidance once per session.
@@ -592,8 +584,7 @@ export default function App() {
           </aside>
         </div>
       )}
-      {/* Login modal — shown when backendConnected but not authenticated */}
-      {!currentUser && !authLoading && backendConnected && <LoginModal />}
+      {/* LoginModal is rendered in AppShell outside <Activity> (#552) */}
       <TemplateSelectionModal
         open={showTemplateModal}
         onClose={() => setShowTemplateModal(false)}

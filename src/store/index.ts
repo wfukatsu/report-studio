@@ -29,7 +29,7 @@ import { createOrchestrationSlice } from './orchestrationSlice'
 import { createTenantSlice } from './tenantSlice'
 import { createProductSlice } from './productSlice'
 import { createAdminSlice } from './adminSlice'
-import { createDefaultDefinition } from './layoutSlice'
+import { setOnUnauthorized } from '@/api/authEvents'
 
 type ImmerStateCreator = StateCreator<StoreState, [['zustand/immer', never]]>
 
@@ -51,8 +51,17 @@ export const useReportStore = create<StoreState>()(
     const admin = createAdminSlice(...a)
     const orchestration = createOrchestrationSlice(...a)
 
-    // Initialize history with the default definition's initial pages
-    const initialHistory = [snapshotPages(createDefaultDefinition().pages)]
+    // Initialize history from layout.definition so history[0] shares the exact
+    // initial page UUID with layout.selection.activePageId (#552).
+    const initialHistory = [
+      snapshotPages(
+        layout.definition.pages,
+        layout.definition.schema,
+        layout.definition.calculationRules,
+        layout.definition.validationRules,
+        layout.definition.pageSettings,
+      ),
+    ]
 
     return {
       ...layout,
@@ -75,6 +84,18 @@ export const useReportStore = create<StoreState>()(
     }
   }) as ImmerStateCreator),
 )
+
+// Global 401 session-expiry handler (#552): when a non-auth API call returns 401
+// while a user is signed in, clear currentUser and reset user-scoped state so
+// LoginModal reappears immediately on any tab.
+setOnUnauthorized(() => {
+  const state = useReportStore.getState()
+  if (state.currentUser !== null) {
+    const prevUserId = state.currentUser.userId
+    useReportStore.setState({ currentUser: null })
+    state.resetForUserSwitch(prevUserId)
+  }
+})
 
 // Re-export selectors and types for convenience
 export { selectActivePageId, selectActivePage, selectSelectedElements, flattenPageElements } from './selectors'

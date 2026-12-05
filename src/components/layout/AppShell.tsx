@@ -1,4 +1,4 @@
-import { Activity, useMemo } from 'react'
+import { Activity, useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useReportStore } from '@/store/reportStore'
 import { TopNavigation } from './TopNavigation'
@@ -13,7 +13,9 @@ import { DataSourceTree } from '@/components/dataBrowser/DataSourceTree'
 import { DataGrid } from '@/components/dataBrowser/DataGrid'
 import { EmptyState } from '@/components/dataBrowser/EmptyState'
 import { AdminTab } from '@/components/tabs/AdminTab'
+import { LoginModal } from '@/components/modals/LoginModal'
 import { useConnectionState } from '@/hooks/useConnectionState'
+import { useOidcRedirectResult } from '@/hooks/useOidcRedirectResult'
 import { useDataBrowserStore } from '@/store/dataBrowserStore'
 import { TableProperties } from 'lucide-react'
 import type { TopNavItem } from './TopNavigation'
@@ -24,31 +26,52 @@ export function AppShell() {
   // of which tab is active, without being suppressed or re-triggered by Activity.
   useConnectionState()
 
+  // Auth lifecycle lives outside <Activity> (#552) so session restore, OIDC
+  // redirect handling, and LoginModal stay active regardless of which tab is open.
+  const checkAuth = useReportStore((s) => s.checkAuth)
+  const currentUser = useReportStore((s) => s.currentUser)
+  const authLoading = useReportStore((s) => s.authLoading)
+  const backendConnected = useReportStore((s) => s.backendConnected)
+  useOidcRedirectResult()
+  useEffect(() => {
+    checkAuth()
+  }, [checkAuth])
+
   const { t, i18n } = useTranslation()
   const activeTab = useReportStore((s) => s.activeTab)
   const setActiveTab = useReportStore((s) => s.setActiveTab)
   const selectedSource = useDataBrowserStore((s) => s.selectedSource)
   const setSource = useDataBrowserStore((s) => s.setSource)
 
+  // Block mounting backend-dependent tabs while the backend requires login (#552).
+  // When backendConnected is false (offline/unit-test mode), tabs remain accessible.
+  const authBlocked = backendConnected && !currentUser
+  const isAdmin = currentUser?.roles?.includes('admin') ?? false
+  const showAdminTab = !backendConnected || isAdmin
+
   // Visual grouping: editing surfaces (design/binding) — resource management
   // (templates/responses/documents/data browser/jobs) — administration (admin).
   // Separators are non-focusable and skipped by arrow-key navigation.
   // Rebuilt on language change so labels re-translate (dep: i18n.language).
   const tabs = useMemo<readonly TopNavItem[]>(
-    () => [
-      { id: 'design', label: t('nav.design') },
-      { id: 'binding', label: t('nav.binding') },
-      { kind: 'separator' },
-      { id: 'templates', label: t('nav.templates') },
-      { id: 'responses', label: t('nav.responses') },
-      { id: 'documents', label: t('nav.documents') },
-      { id: 'databrowser', label: t('nav.databrowser') },
-      { id: 'jobs', label: t('nav.jobs') },
-      { kind: 'separator' },
-      { id: 'admin', label: t('nav.admin') },
-    ],
+    () => {
+      const items: TopNavItem[] = [
+        { id: 'design', label: t('nav.design') },
+        { id: 'binding', label: t('nav.binding') },
+        { kind: 'separator' },
+        { id: 'templates', label: t('nav.templates') },
+        { id: 'responses', label: t('nav.responses') },
+        { id: 'documents', label: t('nav.documents') },
+        { id: 'databrowser', label: t('nav.databrowser') },
+        { id: 'jobs', label: t('nav.jobs') },
+      ]
+      if (showAdminTab) {
+        items.push({ kind: 'separator' }, { id: 'admin', label: t('nav.admin') })
+      }
+      return items
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- t is stable; re-translate on language change
-    [t, i18n.language],
+    [t, i18n.language, showAdminTab],
   )
 
   return (
@@ -75,7 +98,7 @@ export function AppShell() {
       </Activity>
 
       {/* Binding Editor tab (replaces old Data Management tab) */}
-      {activeTab === 'binding' && (
+      {!authBlocked && activeTab === 'binding' && (
         <div
           role="tabpanel"
           id="top-panel-binding"
@@ -87,7 +110,7 @@ export function AppShell() {
       )}
 
       {/* Template Management tab */}
-      {activeTab === 'templates' && (
+      {!authBlocked && activeTab === 'templates' && (
         <div
           role="tabpanel"
           id="top-panel-templates"
@@ -99,7 +122,7 @@ export function AppShell() {
       )}
 
       {/* Responses tab */}
-      {activeTab === 'responses' && (
+      {!authBlocked && activeTab === 'responses' && (
         <div
           role="tabpanel"
           id="top-panel-responses"
@@ -113,7 +136,7 @@ export function AppShell() {
       )}
 
       {/* Issued Documents tab (cross-template) */}
-      {activeTab === 'documents' && (
+      {!authBlocked && activeTab === 'documents' && (
         <div
           role="tabpanel"
           id="top-panel-documents"
@@ -125,7 +148,7 @@ export function AppShell() {
       )}
 
       {/* Job History tab */}
-      {activeTab === 'jobs' && (
+      {!authBlocked && activeTab === 'jobs' && (
         <div
           role="tabpanel"
           id="top-panel-jobs"
@@ -137,7 +160,7 @@ export function AppShell() {
       )}
 
       {/* Data Browser tab */}
-      {activeTab === 'databrowser' && (
+      {!authBlocked && activeTab === 'databrowser' && (
         <div
           role="tabpanel"
           id="top-panel-databrowser"
@@ -162,7 +185,7 @@ export function AppShell() {
       )}
 
       {/* Admin tab */}
-      {activeTab === 'admin' && (
+      {!authBlocked && activeTab === 'admin' && (
         <div
           role="tabpanel"
           id="top-panel-admin"
@@ -172,6 +195,9 @@ export function AppShell() {
           <AdminTab />
         </div>
       )}
+
+      {/* Login modal — rendered outside <Activity> so it stays visible on every tab (#552) */}
+      {!currentUser && !authLoading && backendConnected && <LoginModal />}
     </div>
   )
 }

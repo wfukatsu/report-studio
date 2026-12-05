@@ -25,6 +25,9 @@ public final class ApiRoutes {
     /** Allowed cross-origin for CORS/CSRF; null means dev-only (localhost:5173). */
     private static final String ALLOWED_ORIGIN = System.getenv("ALLOWED_ORIGIN");
 
+    private static final int[] CORS_DEV_PORTS =
+            AppConfig.parseDevPortRange(System.getenv("CORS_DEV_PORT_RANGE"));
+
     private ApiRoutes() {}
 
     /**
@@ -143,15 +146,19 @@ public final class ApiRoutes {
             com.report.server.auth.AuthController authCtrl,
             ApiTokenController apiTokenCtrl,
             com.report.server.auth.oidc.OidcController oidcCtrl) {
-        var principal = authCtrl.resolveFromRequest(ctx);
-        if (!principal.isAnonymous()) return principal;
         String header = ctx.header("Authorization");
-        if (header == null || !header.startsWith("Bearer ")) return principal;
-        String token = header.substring("Bearer ".length()).trim();
-        if (com.report.server.auth.oidc.OidcTokenVerifier.looksLikeJwt(token)) {
-            return oidcCtrl != null ? oidcCtrl.resolveFromBearer(ctx) : principal;
+        if (header != null && header.startsWith("Bearer ")) {
+            // Requests carrying Authorization: Bearer bypass CSRF (#552), so they must authenticate
+            // strictly via Bearer and never silently fall back to a cookie session.
+            String token = header.substring("Bearer ".length()).trim();
+            if (com.report.server.auth.oidc.OidcTokenVerifier.looksLikeJwt(token)) {
+                return oidcCtrl != null
+                        ? oidcCtrl.resolveFromBearer(ctx)
+                        : com.report.server.auth.Principal.ANONYMOUS;
+            }
+            return apiTokenCtrl.resolveFromBearer(ctx);
         }
-        return apiTokenCtrl.resolveFromBearer(ctx);
+        return authCtrl.resolveFromRequest(ctx);
     }
 
     /**
@@ -190,30 +197,45 @@ public final class ApiRoutes {
             String referer,
             String authorization,
             int serverPort) {
+        return csrfRejectReason(
+                method,
+                path,
+                origin,
+                referer,
+                authorization,
+                serverPort,
+                ALLOWED_ORIGIN,
+                CORS_DEV_PORTS);
+    }
+
+    /** Testable overload with explicit ALLOWED_ORIGIN and dev port range (#552). */
+    static String csrfRejectReason(
+            String method,
+            String path,
+            String origin,
+            String referer,
+            String authorization,
+            int serverPort,
+            String allowedOrigin,
+            int[] devPorts) {
         if ("GET".equals(method) || "HEAD".equals(method) || "OPTIONS".equals(method)) return null;
         if (authorization != null && authorization.startsWith("Bearer ")) return null;
 
         String candidate = (origin != null && !origin.isBlank()) ? origin : originOf(referer);
+        // Only unauthenticated non-browser entrypoints (CLI login, public form submit) tolerate a
+        // missing Origin/Referer; cookie-authenticated auth mutations (PAT minting, profile change,
+        // logout) require a valid same-origin header (#552).
         boolean exemptPath =
                 path != null
-                        && (path.startsWith("/api/v1/public/") || path.startsWith("/api/v1/auth/"));
+                        && (path.startsWith("/api/v1/public/")
+                                || path.equals("/api/v1/auth/login"));
 
         if (candidate == null || candidate.isBlank()) {
             return exemptPath ? null : "Missing Origin/Referer on state-changing request";
         }
-        return isAllowedOrigin(candidate, serverPort) ? null : "Cross-origin request rejected";
-    }
-
-    /**
-     * True if the origin is this server, the configured ALLOWED_ORIGIN, or a local Vite dev port.
-     */
-    private static boolean isAllowedOrigin(String origin, int serverPort) {
-        if (origin.equals("http://localhost:" + serverPort)) return true;
-        if (ALLOWED_ORIGIN != null && origin.equals(ALLOWED_ORIGIN)) return true;
-        for (int port = 5173; port <= 5200; port++) {
-            if (origin.equals("http://localhost:" + port)) return true;
-        }
-        return false;
+        return AppConfig.isAllowedOrigin(candidate, serverPort, allowedOrigin, devPorts)
+                ? null
+                : "Cross-origin request rejected";
     }
 
     /**

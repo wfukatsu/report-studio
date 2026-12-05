@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.report.server.AppConfig;
+import com.report.server.ClientIp;
 import com.report.server.auth.AuthController;
 import com.report.server.auth.Principal;
 import com.report.server.auth.RateLimiter;
@@ -313,8 +314,8 @@ public final class OidcController {
      * callback does — this endpoint is a browser navigation target, never a fetch.
      */
     public void login(Context ctx) {
-        String ip = ctx.ip();
-        if (!loginLimiter.isAllowed(ip == null ? "unknown" : ip)) {
+        String ip = ClientIp.resolve(ctx);
+        if (!loginLimiter.isAllowed(ip == null || ip.isEmpty() ? "unknown" : ip)) {
             fail(ctx, ERR_RATE_LIMITED);
             return;
         }
@@ -556,6 +557,12 @@ public final class OidcController {
         if (s == null) return "";
         String cleaned = s.replaceAll("[\\p{Cntrl}]", "");
         return cleaned.length() > 200 ? cleaned.substring(0, 200) : cleaned;
+    }
+
+    /** Evict all cached OIDC Bearer tokens belonging to {@code userId} (#552). */
+    public void invalidateBearerCacheFor(String userId) {
+        if (userId == null) return;
+        bearerCache.entrySet().removeIf(e -> userId.equals(e.getValue().principal().userId()));
     }
 
     // ── Bearer access tokens (API / CLI) ─────────────────────────────────────

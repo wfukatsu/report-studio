@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -53,6 +54,13 @@ public final class PdfJobController {
     private final JsonBlobRepository definitionsRepo;
     private final JobStore jobStore;
     private final ExecutorService pdfExecutor;
+
+    /**
+     * Separate coordinator pool so outer async-job orchestration never competes with leaf render
+     * tasks on {@code pdfExecutor} (#552, mirrors BatchPdfOrchestrator #204).
+     */
+    private final ExecutorService coordinatorExecutor;
+
     private final JobConcurrencyLimiter limiter = new JobConcurrencyLimiter(MAX_ACTIVE_JOBS);
 
     public PdfJobController(
@@ -60,6 +68,27 @@ public final class PdfJobController {
         this.definitionsRepo = definitionsRepo;
         this.jobStore = jobStore;
         this.pdfExecutor = pdfExecutor;
+        this.coordinatorExecutor =
+                Executors.newFixedThreadPool(
+                        MAX_ACTIVE_JOBS,
+                        r -> {
+                            Thread t = new Thread(r, "pdf-job-coordinator");
+                            t.setDaemon(true);
+                            return t;
+                        });
+    }
+
+    /** Stops the coordinator pool. Call from {@code AppWiring.shutdown()}. */
+    public void shutdown() {
+        coordinatorExecutor.shutdown();
+        try {
+            if (!coordinatorExecutor.awaitTermination(10, TimeUnit.SECONDS)) {
+                coordinatorExecutor.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            coordinatorExecutor.shutdownNow();
+        }
     }
 
     // ---------------------------------------------------------------------------
@@ -122,9 +151,9 @@ public final class PdfJobController {
             return false;
         }
 
-        // Ensure template exists
+        // Ensure template exists and caller owns it (#552)
         Optional<String> rawOpt = definitionsRepo.get(templateId);
-        if (rawOpt.isEmpty()) {
+        if (rawOpt.isEmpty() || !TemplateController.isOwner(ctx, rawOpt.get())) {
             ApiError.respond(ctx, HttpStatus.NOT_FOUND, "NOT_FOUND", "Template not found");
             return false;
         }
@@ -148,7 +177,7 @@ public final class PdfJobController {
         final ObjectNode finalTestData = testDataNode;
         final String finalVariantId = variantId;
 
-        pdfExecutor.submit(
+        coordinatorExecutor.submit(
                 () -> {
                     jobStore.save(job.withStatus(JobStatus.PROCESSING));
                     try {

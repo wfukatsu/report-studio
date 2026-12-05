@@ -83,8 +83,9 @@ public final class PublicFormController {
         String templateId = validateTemplateId(ctx);
         if (templateId == null) return;
 
-        // Rate limit by IP + templateId
-        String clientKey = ctx.ip() + ":" + templateId;
+        // Rate limit by resolved client IP + templateId (#552)
+        String clientIp = ClientIp.resolve(ctx);
+        String clientKey = clientIp + ":" + templateId;
         if (!rateLimiter.isAllowed(clientKey)) {
             ApiError.respond(
                     ctx,
@@ -126,14 +127,14 @@ public final class PublicFormController {
                 BCrypt.verifyer().verify(password.toCharArray(), settings.passwordHash());
         if (!result.verified) {
             ApiError.respond(ctx, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Invalid password");
-            log.info("Failed form password attempt for template {} from {}", templateId, ctx.ip());
+            log.info("Failed form password attempt for template {} from {}", templateId, clientIp);
             return;
         }
 
         String token = sessionManager.createSession(templateId);
         setSessionCookie(ctx, token);
         ctx.json(Map.of("status", "ok"));
-        log.info("Form password verified for template {} from {}", templateId, ctx.ip());
+        log.info("Form password verified for template {} from {}", templateId, clientIp);
     }
 
     /**
