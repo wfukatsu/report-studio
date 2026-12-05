@@ -47,7 +47,7 @@ dependencies {
 
     // OIDC (#499): JWS/JWT verification + cached remote JWKS for Keycloak ID / access tokens.
     // Discovery and the code exchange use java.net.http + Jackson (no OAuth SDK needed).
-    implementation("com.nimbusds:nimbus-jose-jwt:10.10")
+    implementation("com.nimbusds:nimbus-jose-jwt:10.11")
 
     // RE2J — linear-time regex engine (ReDoS-safe pattern validation)
     implementation("com.google.re2j:re2j:1.9")
