@@ -16,5 +16,5 @@ import i18n from '@/i18n/config'
  * interpolation values when the string has {{placeholders}}.
  */
 export function tk(key: string, opts?: Record<string, unknown>): string {
-  return (i18n.t as (k: string, o?: Record<string, unknown>) => string)(key, opts)
+  return (i18n.t as unknown as (k: string, o?: Record<string, unknown>) => string)(key, opts)
 }
