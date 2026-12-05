@@ -40,8 +40,8 @@
 | スタイル | Tailwind CSS 4 + Radix UI |
 | ドラッグ&ドロップ | @dnd-kit/core |
 | バックエンド | Java 21 + Javalin 7 |
-| データベース | ScalarDB 3.19 + SQLite (開発) |
-| テスト | Vitest 4 + Playwright (フロントエンド) / JUnit 5 (バックエンド) |
+| データベース | ScalarDB 3.20 + SQLite (開発) |
+| テスト | Vitest 5 + Playwright (フロントエンド) / JUnit 5 (バックエンド) |
 | コンポーネントカタログ | Storybook 10 |
 
 ## クイックスタート（約 15 分）
@@ -168,7 +168,9 @@ npm run seed:samples     # サンプル帳票をサーバへ投入（要バッ�
 
 | 変数名 | デフォルト | 説明 |
 |--------|-----------|------|
-| `ADMIN_PASSWORD` | `changeme` | 初期管理者パスワード |
+| `ADMIN_PASSWORD` | （未設定、初回のみ `changeme`） | 初期管理者パスワード（既存 admin 存在時は未設定なら維持、明示設定時のみリセット） |
+| `ALLOWED_ORIGIN` | （未設定） | CORS / CSRF 許可オリジン（非 localhost 指定時は開発ポート許可を自動無効化） |
+| `TRUSTED_PROXIES` | （未設定） | リバースプロキシの信頼 IP / CIDR（カンマ区切り）。一致時のみ `X-Forwarded-For` 等を採用 |
 | `LOGIN_RATE_LIMIT_MAX` | `5` | ログイン試行上限 (IP/5分) |
 | `LOGIN_RATE_LIMIT_WINDOW_MS` | `300000` | レートリミット窓 (ミリ秒) |
 | `OIDC_ISSUER` | （未設定） | Keycloak（OIDC）ログインを有効化する Issuer URL（例: `https://kc.example.com/realms/report-studio`）。未設定なら自前認証のみ。詳細は [docs/setup.md](docs/setup.md#keycloakoidcログインの併用) |

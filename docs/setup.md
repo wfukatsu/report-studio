@@ -54,7 +54,9 @@ docker compose up --build
 | やりたいこと | コマンド |
 |-------------|---------|
 | ポート変更（8080 が使用中） | `APP_PORT=8090 docker compose up --build`（`ALLOWED_ORIGIN` は自動追従） |
-| 初期パスワードを変更して起動 | `ADMIN_PASSWORD=... docker compose up --build` |
+| 公開 URL を指定して起動 | `ALLOWED_ORIGIN=https://reports.example.com docker compose up --build`（非 localhost 指定時は開発ポート許可を自動停止） |
+| 初期パスワードを変更して起動 | `ADMIN_PASSWORD=... docker compose up --build`（既定は空文字のため、UI 変更後のパスワードは再起動後も保持） |
+| リバースプロキシの信頼範囲を変更 | `TRUSTED_PROXIES=127.0.0.1,::1,10.0.0.0/8 docker compose up --build`（同梱 nginx 用に既定でプライベートレンジを設定済み） |
 | 停止（データ保持） | `docker compose down` |
 | 停止（データも削除） | `docker compose down -v`（名前付きボリューム `report-studio-data` を削除） |
 
@@ -191,7 +193,7 @@ scalar.db.transaction_manager=jdbc
 | `SCALARDB_PASSWORD` | （空） | 接続パスワード |
 | `SCALARDB_TX_MANAGER` | `jdbc` | トランザクションマネージャ |
 | `SCALARDB_POOL_MIN_IDLE` | `1` | JDBC 接続プール min_idle（#274。properties ファイル使用時もファイル値を上書き） |
-| `SCALARDB_POOL_MAX_IDLE` | `5` | JDBC 接続プール max_idle（同上。同梱の ScalarDB 3.19 では本プロパティは無視され警告が出ます） |
+| `SCALARDB_POOL_MAX_IDLE` | `5` | JDBC 接続プール max_idle（同上。同梱の ScalarDB 3.20 では本プロパティは無視され警告が出ます） |
 | `SCALARDB_POOL_MAX_TOTAL` | `10` | JDBC 接続プール max_total（同上） |
 
 ---
@@ -201,7 +203,7 @@ scalar.db.transaction_manager=jdbc
 | 変数名 | 既定値 | 説明 |
 |--------|-------|------|
 | `PORT` | `8080` | バックエンドの待受ポート |
-| `ADMIN_PASSWORD` | `changeme` | 初期管理者パスワード（初回起動前に設定） |
+| `ADMIN_PASSWORD` | （未設定。初回起動のみ `changeme` を生成） | 初期管理者パスワード。未設定時は初回起動時のみ既定値を作成（WARN ログ出力）し、UI で変更済みの既存 admin パスワードは再起動時に上書きしません。明示設定時のみ強制リセット（ロックアウト復旧用、#552） |
 | `OIDC_ISSUER` | （未設定） | Keycloak（OIDC）ログインを有効化する Issuer URL。未設定なら自前認証のみ（[併用手順](#keycloakoidcログインの併用)） |
 | `OIDC_INTERNAL_ISSUER` | `OIDC_ISSUER` と同じ | サーバから Keycloak に到達する URL（Docker 内部ホスト名など）。discovery / token / JWKS のみこの URL を使う |
 | `OIDC_CLIENT_ID` | （未設定） | OIDC クライアント ID（必須） |
@@ -216,7 +218,8 @@ scalar.db.transaction_manager=jdbc
 | `OIDC_SCOPES` | `openid profile email` | 要求するスコープ |
 | `OIDC_PROVIDER_NAME` | `Keycloak` | UI に表示する IdP 名（「〜 でログイン」ボタン、認証列、連携画面）。Entra ID / Auth0 などでも使う場合に変更 |
 | `AUTH_MODE` | `local`（`OIDC_ISSUER` 設定時は `both`） | 提供するログイン方式。`local` = ID/パスワードのみ（`OIDC_*` があっても OIDC は無効）、`oidc` = Keycloak のみ（パスワードログインは 403、モーダルのフォームも非表示）、`both` = 併用。`oidc`/`both` は `OIDC_ISSUER`・`OIDC_CLIENT_ID` が必須で、不足していると**起動に失敗**する（設定ミスで黙ってパスワードログインに戻らない）。`keycloak` は `oidc` の別名。不明な値はエラーログを出して推定値（未設定時と同じ）になる |
-| `ALLOWED_ORIGIN` | （未設定） | CORS / CSRF Origin チェックで許可する追加オリジン。ブラウザの URL と一致させる |
+| `ALLOWED_ORIGIN` | （未設定） | CORS / CSRF Origin チェックで許可するオリジン（ブラウザの URL と一致させる）。非 localhost の本番オリジンを設定すると、ローカル開発用オリジン（`http://localhost:5173-5200`）の無条件許可が自動的に無効化されます（#552） |
+| `TRUSTED_PROXIES` | （未設定 = プロキシヘッダ非信頼） | リバースプロキシの信頼 IP / CIDR をカンマ区切りで指定（例: `127.0.0.1,::1,172.16.0.0/12`）。接続元が一致する場合のみ `X-Forwarded-For`（右から左へ信頼ホップをスキップ）/ `X-Real-IP` を実クライアント IP としてレート制限・監査ログに採用します。同梱の `docker-compose.yml` では nginx 向けに既定設定済み（#552） |
 | `LOGIN_RATE_LIMIT_MAX` | `5` | ログイン試行上限（IP / 窓あたり） |
 | `LOGIN_RATE_LIMIT_WINDOW_MS` | `300000` | レートリミット窓（ミリ秒、既定 5 分） |
 | `WEBHOOK_SECRET_KEY` | （未設定） | Webhook シークレット暗号化キー（Base64 32 バイト、例: `openssl rand -base64 32`）。未設定時は平文保存 + 起動時警告 |
@@ -224,7 +227,7 @@ scalar.db.transaction_manager=jdbc
 | `LOG_LEVEL` | `INFO` | ルートログレベル（`TRACE`/`DEBUG`/`INFO`/`WARN`/`ERROR`、#274） |
 | `LOG_FORMAT` | （未設定） | `json` で 1 行 1 JSON の構造化ログ出力（logstash 形式）。未設定時は人間可読パターン |
 | `MAX_REQUEST_SIZE` | `5000000` | HTTP リクエストボディの最大サイズ（バイト） |
-| `CORS_DEV_PORT_RANGE` | `5173-5200` | CORS で許可するローカル開発サーバのポート範囲（`lo-hi` 形式） |
+| `CORS_DEV_PORT_RANGE` | `5173-5200` | CORS / CSRF で許可するローカル開発サーバのポート範囲（`lo-hi` 形式。`ALLOWED_ORIGIN` 未設定または localhost 指定時のみ有効） |
 
 ---
 

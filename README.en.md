@@ -44,8 +44,8 @@ Log in → pick a template → edit → preview → bind → export → response
 | Styling | Tailwind CSS 4 + Radix UI |
 | Drag & drop | @dnd-kit/core |
 | Backend | Java 21 + Javalin 7 |
-| Database | ScalarDB 3.19 + SQLite (development) |
-| Testing | Vitest 4 + Playwright (frontend) / JUnit 5 (backend) |
+| Database | ScalarDB 3.20 + SQLite (development) |
+| Testing | Vitest 5 + Playwright (frontend) / JUnit 5 (backend) |
 | Component catalog | Storybook 10 |
 
 ## Quick Start with Docker (recommended)
@@ -157,7 +157,9 @@ Excerpt of the main variables. See [docs/setup.md](docs/setup.md#環境変数) (
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `ADMIN_PASSWORD` | `changeme` | Initial admin password |
+| `ADMIN_PASSWORD` | _(unset; `changeme` on first boot)_ | Initial admin password (preserved across restarts when unset; resets only when explicitly provided) |
+| `ALLOWED_ORIGIN` | _(unset)_ | Allowed CORS / CSRF origin (non-localhost value automatically disables local dev origins) |
+| `TRUSTED_PROXIES` | _(unset)_ | Comma-separated reverse-proxy IPs/CIDRs trusted for `X-Forwarded-For` / `X-Real-IP` |
 | `LOGIN_RATE_LIMIT_MAX` | `5` | Max login attempts (per IP / 5 min) |
 | `LOGIN_RATE_LIMIT_WINDOW_MS` | `300000` | Rate-limit window (ms) |
 | `OIDC_ISSUER` | _(unset)_ | Issuer URL that enables Keycloak (OIDC) login (e.g. `https://kc.example.com/realms/report-studio`). Built-in auth only if unset. See [docs/setup.md](docs/setup.md#keycloakoidcログインの併用) (Japanese) |
