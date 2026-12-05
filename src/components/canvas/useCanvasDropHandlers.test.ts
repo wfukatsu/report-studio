@@ -20,7 +20,6 @@ function makePage(elements: ReportElement[] = []): PageDef {
       {
         id: 'sec-body',
         sectionType: 'body',
-        name: 'Body',
         height: 297,
         elements,
       },
