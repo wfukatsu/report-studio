@@ -38,6 +38,11 @@ updates:
           - "@tailwindcss/*"
           - tailwind-merge
           - tw-animate-css
+      i18next:
+        patterns:
+          - i18next
+          - react-i18next
+          - "i18next-*"
       minor-and-patch:
         update-types:
           - minor
