@@ -30,6 +30,7 @@
 - **フォーム回答収集** — 公開フォームからの回答収集と Excel/PDF エクスポート
 - **計算・バリデーション** — JEXL 式による計算ルールと入力検証
 - **Keycloak（OIDC）ログイン** — 自前認証に加えて Keycloak（OpenID Connect）ログインを併用可能（`AUTH_MODE`）
+- **AI エージェント連携（MCP / CLI）** — ローカル `stdio` および共有サーバー向け Streamable HTTP の MCP サーバー、スコープ付き PAT、実データ視覚プレビュー API を標準搭載（[AI 連携ガイド](docs/ai-integration.md)）
 
 ## 技術スタック
 
@@ -196,6 +197,7 @@ npm run seed:samples     # サンプル帳票をサーバへ投入（要バッ�
 | [設計（デザイン）](docs/design.md) | フロントエンド/バックエンド設計・状態管理・要素システム・拡張手順 |
 | [運用可視性](docs/observability.md) | ヘルスチェック・メトリクス・ログ |
 | [OpenAPI 仕様](docs/openapi.yaml) | REST API の機械可読仕様（PAT/Bearer による外部利用の入口） |
+| [AI 連携ガイド](docs/ai-integration.md) | MCP サーバー（`stdio` / Streamable HTTP）・スコープ付き PAT・CLI 連携 |
 
 ## プロジェクト構造
 
@@ -208,6 +210,7 @@ report-studio/
 │   ├── api/                # バックエンド API クライアント（reportApi.ts はドメイン別モジュールのバレル）
 │   └── lib/                # ユーティリティ (エクスポート・データバインディング等)
 ├── server/                 # バックエンド (Java/Javalin)
+├── mcp/                    # MCP サーバー (stdio / Streamable HTTP)
 │   └── src/main/java/com/report/server/
 │       ├── auth/           # 認証・セッション管理（oidc/ に Keycloak 連携）
 │       ├── job/            # 非同期ジョブ・バッチ PDF
