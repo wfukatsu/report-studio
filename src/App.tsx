@@ -7,6 +7,8 @@ import {
   SIDEBAR_DEFAULT_WIDTH,
 } from '@/components/common/SidebarResizeHandle'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
+import { useEvaluator } from '@/hooks/useEvaluator'
+import { useAutoSave } from '@/hooks/useAutoSave'
 import { useTranslation } from 'react-i18next'
 import type { ParseKeys } from 'i18next'
 import { useShallow } from 'zustand/shallow'
@@ -149,6 +151,10 @@ export default function App() {
   }, [loadReport, _ensureProductMasterGroup, historyIndex])
   const snapToGrid = useReportStore((s) => s.snapToGrid)
   const gridSize = useReportStore((s) => s.gridSize)
+
+  // Live calculation evaluation & debounced server auto-save (#553)
+  useEvaluator()
+  useAutoSave()
 
   // Clear current template on logout (prevent data leakage between users)
   const currentUser = useReportStore((s) => s.currentUser)

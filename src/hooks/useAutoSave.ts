@@ -27,13 +27,17 @@ const AUTOSAVE_ERROR_TOAST_ID = 'autosave-error'
 
 export function useAutoSave(): void {
   const { t } = useTranslation('core')
-  const id         = useReportStore((s) => s.currentTemplateId)
-  const setSave    = useReportStore((s) => s.setSaveState)
-  const definition = useReportStore((s) => s.definition)
+  const id             = useReportStore((s) => s.currentTemplateId)
+  const setSave        = useReportStore((s) => s.setSaveState)
+  const definition     = useReportStore((s) => s.definition)
+  const loadGeneration = useReportStore((s) => s.loadGeneration)
 
   // Snapshot captured at schedule time — prevents ghost-save when template switches
   const pendingRef = useRef<ReportDefinition | null>(null)
   const timerRef   = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Track the baseline (id, loadGeneration, definition) so opening/loading a
+  // template does not trigger a spurious PUT before the user edits (#553).
+  const baselineRef = useRef<{ id: string | null; gen: number; def: ReportDefinition } | null>(null)
 
   // Stable self-reference for the retry toast action (a useCallback cannot
   // reference itself while it is being defined).
@@ -42,10 +46,14 @@ export function useAutoSave(): void {
   const saveNow = useCallback(async () => {
     const snap = pendingRef.current
     if (!snap || !id) return
+    const { backendConnected, currentUser } = useReportStore.getState()
+    if (backendConnected && !currentUser) return
 
     setSave('saving')
     try {
       await saveReport(id, snap)
+      // Clear pending only if no newer snapshot replaced it while in-flight
+      if (pendingRef.current === snap) pendingRef.current = null
       setSave('saved')
       toast.dismiss(AUTOSAVE_ERROR_TOAST_ID)
     } catch (err) {
@@ -73,8 +81,23 @@ export function useAutoSave(): void {
   }, [saveNow])
 
   useEffect(() => {
-    if (!id) return
+    if (!id) {
+      baselineRef.current = null
+      pendingRef.current = null
+      return
+    }
 
+    const prev = baselineRef.current
+    if (!prev || prev.id !== id || prev.gen !== loadGeneration) {
+      // Fresh mount, template switch, or template reload: establish baseline
+      // without scheduling a redundant write (#553).
+      baselineRef.current = { id, gen: loadGeneration, def: definition }
+      pendingRef.current = null
+      return
+    }
+    if (prev.def === definition) return
+
+    baselineRef.current = { id, gen: loadGeneration, def: definition }
     pendingRef.current = definition
 
     if (timerRef.current) clearTimeout(timerRef.current)
@@ -88,7 +111,7 @@ export function useAutoSave(): void {
   // change) so auto-save also fires for pageSettings / dataSources / outputVariants /
   // validationRules edits, not just pages / rules / metadata / schema (#216). Selection and
   // UI state live outside `definition`, so they don't trigger a save.
-  }, [definition, id, saveNow])
+  }, [definition, id, loadGeneration, saveNow])
 
   // Tab close: sendBeacon is the only guaranteed delivery mechanism on pagehide
   useEffect(() => {

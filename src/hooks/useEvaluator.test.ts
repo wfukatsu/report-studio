@@ -215,4 +215,24 @@ describe('useEvaluator', () => {
     // Only one call (from the second debounce)
     expect(mockEval).toHaveBeenCalledTimes(1)
   })
+
+  it('clears stale computedValues when all calculationRules are removed (#553)', async () => {
+    renderHook(() => useEvaluator())
+    act(() => { useReportStore.getState().addCalculationRule(makeRule()) })
+    await act(async () => { vi.advanceTimersByTime(800) })
+    expect(useReportStore.getState().computedValues).toEqual({ total: 300 })
+
+    act(() => { useReportStore.getState().removeCalculationRule('total') })
+    expect(useReportStore.getState().computedValues).toEqual({})
+  })
+
+  it('skips evaluation when backendConnected is true and user is unauthenticated (#553)', async () => {
+    useReportStore.setState({ backendConnected: true, currentUser: null })
+    renderHook(() => useEvaluator())
+    act(() => { useReportStore.getState().addCalculationRule(makeRule()) })
+
+    await act(async () => { vi.advanceTimersByTime(1000) })
+    expect(mockEval).not.toHaveBeenCalled()
+    useReportStore.setState({ backendConnected: false })
+  })
 })

@@ -109,4 +109,11 @@ describe('EditorStatusBar', () => {
 
     expect(screen.getByText('要素を選択してください')).toBeInTheDocument()
   })
+
+  it('renders SaveStatusIndicator when saveState is non-idle (#553)', () => {
+    useReportStore.getState().setSaveState('saved')
+    renderStatusBar()
+    expect(screen.getByRole('status')).toBeInTheDocument()
+    useReportStore.getState().setSaveState('idle')
+  })
 })
