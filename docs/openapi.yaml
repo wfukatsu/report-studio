@@ -325,6 +325,17 @@ paths:
       tags: [admin]
       summary: Server metrics (admin)
       responses: { '200': { description: Metrics } }
+  /api/v1/admin/ai-config:
+    get:
+      tags: [admin]
+      summary: Read BYOK AI provider config without exposing API key
+      responses: { '200': { description: Sanitized AI provider configuration } }
+    put:
+      tags: [admin]
+      summary: Update BYOK AI provider config (API key encrypted at rest)
+      responses:
+        '200': { description: Updated sanitized AI provider configuration }
+        '400': { description: Invalid provider, model, or baseUrl }
 
   # ── Binding trees ───────────────────────────────────────────────────────────
   /api/v1/binding-trees/{id}:
@@ -605,6 +616,21 @@ paths:
         '200': { description: Rendered page image with X-Total-Pages / X-Page-Number / X-Pdf-Bytes headers }
         '400': { description: Invalid page, dpi, format, or variantId }
         '429': { description: Rate limited }
+  /api/v2/ai/status:
+    get:
+      tags: [templates]
+      summary: Check whether built-in AI assistant is configured (no secrets returned)
+      responses: { '200': { description: AI status } }
+  /api/v2/ai/chat:
+    post:
+      tags: [templates]
+      summary: Browser editor built-in AI chat — generates and pre-validates ops[] diff preview
+      responses:
+        '200': { description: Assistant reply, validated ops, and dryRun preview definition }
+        '400': { description: Invalid request body }
+        '429': { description: Rate limited }
+        '502': { description: Upstream LLM provider error }
+        '503': { description: AI provider not configured }
   /api/v2/templates/{id}/copy:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     post:

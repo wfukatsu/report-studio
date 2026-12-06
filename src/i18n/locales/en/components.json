@@ -1,5 +1,24 @@
 {
   "admin": {
+    "aiSettings": {
+      "apiKeyConfigured": "Configured (encrypted)",
+      "apiKeyKeepPlaceholder": "Leave blank to keep existing key",
+      "apiKeyLabel": "API Key",
+      "apiKeyPlaceholder": "sk-...",
+      "baseUrlLabel": "Base URL",
+      "baseUrlOptional": "Optional (for custom gateway)",
+      "clearApiKey": "Remove stored API key",
+      "description": "Configure the BYOK LLM provider used by the browser editor's built-in AI chat. API keys are encrypted at rest and never returned to the browser. Environment variables (AI_PROVIDER / AI_API_KEY / AI_MODEL) are also supported.",
+      "enabledBadge": "Enabled",
+      "fetchFailed": "Failed to load AI settings",
+      "modelLabel": "Model",
+      "providerCompatible": "OpenAI-compatible (Ollama / vLLM / LiteLLM)",
+      "providerLabel": "Provider",
+      "save": "Save",
+      "saved": "AI settings saved",
+      "saveFailed": "Failed to save AI settings",
+      "title": "Built-in AI Settings (BYOK)"
+    },
     "apiTokenSettings": {
       "close": "Close",
       "colActions": "Actions",
@@ -675,6 +694,33 @@
     "roleMaster": "Master"
   },
   "sidebar": {
+    "aiChat": {
+      "appliedBadge": "Applied",
+      "appliedToast": "Changes applied to canvas (press Ctrl+Z to undo)",
+      "apply": "Apply to Canvas",
+      "backendRequired": "Connect to the backend to use the built-in AI chat.",
+      "clear": "Clear history",
+      "contextPage": "Page {{page}}",
+      "contextSelected": "{{count}} selected",
+      "diffHeading": "Change Preview ({{count}})",
+      "dismiss": "Dismiss",
+      "dismissedBadge": "Dismissed",
+      "examplesLabel": "Examples",
+      "inputPlaceholder": "Ask AI to edit this report...",
+      "notConfiguredHint": "Configure an LLM provider in Admin -> Built-in AI Settings or via server env vars (AI_PROVIDER / AI_API_KEY).",
+      "notConfiguredTitle": "AI provider not configured",
+      "send": "Send",
+      "sendFailed": "AI request failed",
+      "suggestionAddPageNumber": "Add a page number in the bottom-right",
+      "suggestionAlignRight": "Align selected elements to the right",
+      "suggestionBoldCenter": "Make the title bold and centered",
+      "thinking": "Drafting changes...",
+      "title": "AI Assistant",
+      "undo": "Undo",
+      "undoneToast": "Reverted AI changes",
+      "validationFailed": "Could not apply due to validation errors",
+      "welcome": "Describe layout or style changes in plain language. Every edit shows a diff preview before applying and supports one-click Undo."
+    },
     "bindingPanel": {
       "arrayPreview": "[{{n}} items]",
       "jsonSyntaxError": "JSON syntax error",
@@ -1143,6 +1189,7 @@
       "navLabel": "Admin sections",
       "notConnectedHint": "Start the backend with the following command:",
       "notConnectedTitle": "Not connected to the backend",
+      "sectionAi": "Built-in AI",
       "sectionServer": "Server Settings",
       "sectionStyle": "Default Style",
       "sectionTemplates": "Templates",

@@ -70,6 +70,9 @@ public final class AppWiring {
     final ThumbnailController thumbnailCtrl;
     final TemplateOpsController templateOpsCtrl;
     final RenderPreviewController renderPreviewCtrl;
+    final JsonBlobRepository aiConfigRepo;
+    final AiConfigController aiConfigCtrl;
+    final AiChatController aiChatCtrl;
     final SchemaInferController schemaInferCtrl;
     final PdfJobController pdfJobCtrl;
     final StatelessPdfController statelessPdfCtrl;
@@ -280,6 +283,15 @@ public final class AppWiring {
         renderPreviewCtrl =
                 new RenderPreviewController(
                         v2DefinitionsRepo, pdfExecutor, new RateLimiter(10, 10_000L));
+        aiConfigRepo = new JsonBlobRepository(factory, txManager, NAMESPACE, "ai_config");
+        aiConfigRepo.ensureTable();
+        aiConfigCtrl = new AiConfigController(aiConfigRepo, webhookCrypto);
+        aiChatCtrl =
+                new AiChatController(
+                        aiConfigCtrl,
+                        v2DefinitionsRepo,
+                        new LlmClient(),
+                        new RateLimiter(20, 60_000L));
         schemaInferCtrl = new SchemaInferController();
         pdfJobCtrl = new PdfJobController(v2DefinitionsRepo, jobRepo, pdfExecutor);
         statelessPdfCtrl = new StatelessPdfController(pdfExecutor);

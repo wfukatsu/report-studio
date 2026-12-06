@@ -18,6 +18,7 @@
     "smallScreenDismiss": "Dismiss hint",
     "smallScreenHint": "The editor may feel cramped at this window width. 1024px or wider is recommended.",
     "tabs": {
+      "ai": "AI",
       "elements": "Elements",
       "layers": "Layers",
       "page": "Page Settings",

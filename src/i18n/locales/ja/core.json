@@ -18,6 +18,7 @@
     "smallScreenDismiss": "ヒントを閉じる",
     "smallScreenHint": "ウィンドウ幅が狭いためエディタが窮屈になることがあります。1024px 以上を推奨します。",
     "tabs": {
+      "ai": "AI",
       "elements": "要素",
       "layers": "レイヤー",
       "page": "ページ設定",
