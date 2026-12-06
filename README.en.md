@@ -30,10 +30,12 @@ Log in → pick a template → edit → preview → bind → export → response
 - **ScalarDB integration** — read table schemas and bind data
 - **PDF/PNG export** — both client-side and server-side; the canvas and the server PDF render with the same self-hosted Noto fonts, so preview and output match
 - **Tenant information** — embed org info (company name, logo, address) into reports
-- **Version control** — template version history and restore
+- **Version control** — template version history, automatic pre-edit snapshots (capped by `MAX_TEMPLATE_VERSIONS`), and restore
 - **Form response collection** — collect responses from public forms, export to Excel/PDF
 - **Calculation & validation** — JEXL-based calculation rules and input validation
 - **Keycloak (OIDC) login** — Keycloak (OpenID Connect) login can be used alongside the built-in authentication (`AUTH_MODE`)
+- **Built-in AI chat editor (BYOK)** — edit reports in plain language from the designer's right-sidebar **AI** tab with OpenAI, Anthropic, Google Gemini, or OpenAI-compatible gateways (Ollama, vLLM, LiteLLM), server-validated diff previews, and one-click Undo
+- **AI agent integration (MCP / CLI / Scoped PAT)** — dual-transport MCP server (local `stdio` and shared stateless Streamable HTTP with 9 tiered tools & 4 resources), atomic `PATCH /ops`, live visual `render-preview` API, scoped PAT presets, and actor audit trail ([AI Integration Guide](docs/ai-integration.md))
 
 ## Tech Stack
 
@@ -46,7 +48,8 @@ Log in → pick a template → edit → preview → bind → export → response
 | Backend | Java 21 + Javalin 7 |
 | Database | ScalarDB 3.20 + SQLite (development) |
 | Testing | Vitest 5 + Playwright (frontend) / JUnit 5 (backend) |
-| Component catalog | Storybook 10 |
+| Component catalog | Storybook 11 |
+| AI / MCP | `@modelcontextprotocol/sdk` (`stdio` / Streamable HTTP) + Java 21 `HttpClient` (BYOK LLM proxy) |
 
 ## Quick Start with Docker (recommended)
 
@@ -129,6 +132,9 @@ npm run lint             # ESLint
 npm test                 # tests (watch mode)
 npm test -- --run        # tests (single run)
 npm run test:coverage    # coverage (ratchet thresholds — fails on regression)
+npm run typecheck:native # TS7 native tsc per-project type check
+npm run storybook        # Storybook (http://localhost:6006)
+npm run generate:schema  # regenerate JSON Schema, element-types.json & element-catalog.json
 ```
 
 ### Backend
@@ -139,17 +145,25 @@ npm run test:backend                # backend tests
 cd server && ./gradlew installDist  # distribution build (server/build/install/ — same path as the Docker build)
 ```
 
-### CLI
+### MCP Server & CLI
 
 ```bash
-npm run cli -- --help    # official CLI (templates, PDF output, jobs, PAT auth)
-# Agent-oriented commands: templates summary/outline (token-efficient projections),
-#   templates edit --ops (op-based edits with automatic snapshot, --dry-run),
+# MCP server (local stdio for Claude Desktop / Cursor / Claude Code, or shared Streamable HTTP)
+npm run mcp:stdio        # start local stdio MCP server
+npm run mcp:http         # start shared stateless Streamable HTTP MCP server (default http://127.0.0.1:3100/mcp)
+npm run test:mcp         # run MCP protocol & HTTP Bearer isolation tests
+
+# Official CLI (templates, atomic PATCH /ops, visual preview, PDF/Excel, scoped PAT auth)
+npm run cli -- --help
+# Agent-oriented commands: templates summary/outline (low-token projections),
+#   templates edit --ops (atomic server PATCH /ops with auto-snapshot & --dry-run),
 #   templates versions list/snapshot/restore (undo), templates delete --yes,
-#   templates create/validate/thumbnail, evaluate, bindings resolve, schema list/infer, jobs cancel
+#   preview (rendered page image with live data/variant), pdf --variant, excel,
+#   documents list, products list, tenant get, tokens create --preset ai-edit|readonly|standard,
+#   evaluate, bindings resolve, schema list/infer, jobs cancel
 ```
 
-See [scripts/cli/README.md](scripts/cli/README.md). A Claude Code team skill for the CLI lives in [.claude/skills/report-studio/](.claude/skills/report-studio/).
+See [docs/ai-integration.md](docs/ai-integration.md) and [scripts/cli/README.md](scripts/cli/README.md). A Claude Code team skill lives in [.claude/skills/report-studio/](.claude/skills/report-studio/).
 
 ## Environment Variables
 
@@ -169,7 +183,12 @@ Excerpt of the main variables. See [docs/setup.md](docs/setup.md#環境変数) (
 | `OIDC_PROVIDER_NAME` | `Keycloak` | IdP name shown in the UI |
 | `OIDC_LINK_LOCAL_USERS` | `false` | `true` lets a user signed in with a local account explicitly link their Keycloak account from Account Settings |
 | `AUTH_MODE` | `local` (`both` when `OIDC_ISSUER` is set) | Login methods offered: `local` (ID/password only) / `oidc` (Keycloak only) / `both`. `oidc`/`both` fail at startup if `OIDC_*` is incomplete. `keycloak` is an alias of `oidc` |
-| `WEBHOOK_SECRET_KEY` | _(unset)_ | Webhook secret encryption key (32-byte Base64, e.g. `openssl rand -base64 32`). Stored in plaintext with a startup warning if unset |
+| `WEBHOOK_SECRET_KEY` | _(unset)_ | Encryption key for webhook secrets and BYOK AI API keys (32-byte Base64, e.g. `openssl rand -base64 32`). Stored in plaintext with a startup warning if unset |
+| `AI_PROVIDER` | _(unset)_ | Built-in AI chat provider (`openai` / `anthropic` / `gemini` / `openai_compatible`); Admin UI settings take precedence |
+| `AI_API_KEY` | _(unset)_ | API key for the built-in AI chat provider (optional for local `openai_compatible` gateways such as Ollama) |
+| `AI_MODEL` / `AI_BASE_URL` | provider default / _(unset)_ | Model ID and optional custom base URL (`https://` or `http://localhost` / `.local`) for the built-in AI chat |
+| `MAX_TEMPLATE_VERSIONS` | `50` | Maximum stored version snapshots per template (oldest pruned automatically) |
+| `MCP_HOST` / `MCP_PORT` / `MCP_TIERS` | `127.0.0.1` / `3100` / `read,write` | Bind address, port, and permission tiers for the Streamable HTTP MCP server (`npm run mcp:http`) |
 | `LOG_LEVEL` | `INFO` | Root log level (`TRACE`/`DEBUG`/`INFO`/`WARN`/`ERROR`) |
 | `LOG_FORMAT` | _(unset)_ | `json` emits one JSON object per line (structured logs); human-readable pattern otherwise |
 
@@ -180,6 +199,7 @@ Excerpt of the main variables. See [docs/setup.md](docs/setup.md#環境変数) (
 | [Architecture](docs/architecture.md) | System structure and data flow |
 | [Design](docs/design.md) | Component design and key patterns |
 | [OpenAPI spec](docs/openapi.yaml) | Machine-readable REST API spec (entry point for PAT/Bearer external use) |
+| [AI Integration Guide](docs/ai-integration.md) | MCP server (`stdio` / Streamable HTTP), built-in AI chat (BYOK), scoped PATs, and CLI |
 | [Observability](docs/observability.md) | Health checks, metrics, logging |
 | [User Manual](docs/user-manual.md) | Operations and features |
 
