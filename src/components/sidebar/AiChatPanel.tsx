@@ -52,11 +52,7 @@ export function AiChatPanel() {
   }, [definition.pages, activePageId])
 
   useEffect(() => {
-    if (!backendConnected) {
-      setStatusLoading(false)
-      setAiStatus(null)
-      return
-    }
+    if (!backendConnected) return
     let cancelled = false
     getAiStatus()
       .then((status) => {
@@ -72,6 +68,9 @@ export function AiChatPanel() {
       cancelled = true
     }
   }, [backendConnected])
+
+  const effectiveStatus = backendConnected ? aiStatus : null
+  const effectiveStatusLoading = backendConnected && statusLoading
 
   useEffect(() => {
     listEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -180,12 +179,12 @@ export function AiChatPanel() {
           <span className="font-medium truncate">{t('sidebar.aiChat.title')}</span>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
-          {aiStatus?.enabled && (
+          {effectiveStatus?.enabled && (
             <span
               className="px-1.5 py-0.5 rounded bg-muted text-[10px] font-mono text-muted-foreground truncate max-w-[110px]"
-              title={`${aiStatus.provider} / ${aiStatus.model}`}
+              title={`${effectiveStatus.provider} / ${effectiveStatus.model}`}
             >
-              {aiStatus.model}
+              {effectiveStatus.model}
             </span>
           )}
           {messages.length > 0 && (
@@ -214,11 +213,11 @@ export function AiChatPanel() {
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto p-3 space-y-3">
-        {statusLoading ? (
+        {effectiveStatusLoading ? (
           <div className="flex justify-center py-6">
             <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
           </div>
-        ) : !aiStatus?.enabled ? (
+        ) : !effectiveStatus?.enabled ? (
           <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-amber-900 space-y-1.5">
             <p className="font-medium">{t('sidebar.aiChat.notConfiguredTitle')}</p>
             <p className="text-[11px] leading-relaxed">{t('sidebar.aiChat.notConfiguredHint')}</p>
@@ -365,14 +364,14 @@ export function AiChatPanel() {
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          disabled={!aiStatus?.enabled || sending}
+          disabled={!effectiveStatus?.enabled || sending}
           placeholder={t('sidebar.aiChat.inputPlaceholder')}
           aria-label={t('sidebar.aiChat.inputPlaceholder')}
           className="flex-1 min-w-0 text-xs px-2 py-1.5 rounded border bg-background disabled:opacity-50"
         />
         <button
           type="submit"
-          disabled={!aiStatus?.enabled || sending || !input.trim()}
+          disabled={!effectiveStatus?.enabled || sending || !input.trim()}
           aria-label={t('sidebar.aiChat.send')}
           title={t('sidebar.aiChat.send')}
           className="px-2.5 py-1.5 rounded bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40 flex items-center"
