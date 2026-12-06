@@ -26,11 +26,12 @@
 - **ScalarDB 連携** — テーブルスキーマの取得とデータバインディング
 - **PDF/PNG エクスポート** — クライアントサイド・サーバーサイド両対応
 - **テナント情報管理** — 会社名・ロゴ・住所などの組織情報を帳票に埋め込み
-- **バージョン管理** — テンプレートのバージョン履歴と復元
+- **バージョン管理** — テンプレートのバージョン履歴・自動スナップショット（世代上限 `MAX_TEMPLATE_VERSIONS`）と復元
 - **フォーム回答収集** — 公開フォームからの回答収集と Excel/PDF エクスポート
 - **計算・バリデーション** — JEXL 式による計算ルールと入力検証
 - **Keycloak（OIDC）ログイン** — 自前認証に加えて Keycloak（OpenID Connect）ログインを併用可能（`AUTH_MODE`）
-- **AI エージェント連携（MCP / CLI）** — ローカル `stdio` および共有サーバー向け Streamable HTTP の MCP サーバー、スコープ付き PAT、実データ視覚プレビュー API を標準搭載（[AI 連携ガイド](docs/ai-integration.md)）
+- **ブラウザエディタ内蔵 AI チャット（BYOK）** — 右サイドバー「AI」タブから自然言語で帳票を編集。OpenAI / Anthropic / Google Gemini / OpenAI 互換（Ollama 等）に対応し、サーバー事前検証済み diff プレビュー＋Zustand ワンクリック Undo を提供
+- **AI エージェント連携（MCP / CLI / スコープ付き PAT）** — ローカル `stdio` および共有サーバー向け Streamable HTTP の MCP サーバー（9 ツール＋4 リソース）、原子的 `PATCH /ops`、実データ視覚プレビュー API、最小権限 PAT プリセットと監査ログを標準搭載（[AI 連携ガイド](docs/ai-integration.md)）
 
 ## 技術スタック
 
@@ -43,7 +44,8 @@
 | バックエンド | Java 21 + Javalin 7 |
 | データベース | ScalarDB 3.20 + SQLite (開発) |
 | テスト | Vitest 5 + Playwright (フロントエンド) / JUnit 5 (バックエンド) |
-| コンポーネントカタログ | Storybook 10 |
+| コンポーネントカタログ | Storybook 11 |
+| AI / MCP 連携 | `@modelcontextprotocol/sdk` (`stdio` / Streamable HTTP) + Java 21 `HttpClient` (BYOK LLM プロキシ) |
 
 ## クイックスタート（約 15 分）
 
@@ -138,7 +140,7 @@ npm test -- --run        # テスト一回実行
 npm run test:coverage    # カバレッジレポート (ラチェット閾値 — 現状値を下回ると失敗)
 npm run test:e2e         # E2E テスト (Playwright — バックエンドも自動起動)
 npm run storybook        # Storybook 起動 (http://localhost:6006)
-npm run generate:schema  # レポート定義 JSON Schema の再生成（Zod 変更時に必須）
+npm run generate:schema  # JSON Schema / 要素型一覧 / 要素カタログ (schemas/element-catalog.json) の再生成
 ```
 
 ### バックエンド
@@ -149,19 +151,27 @@ npm run test:backend     # バックエンドテスト実行
 cd server && ./gradlew installDist  # 配布物ビルド（server/build/install/ — Docker と同じ経路）
 ```
 
-### CLI・サンプルデータ
+### MCP サーバー・CLI・サンプルデータ
 
 ```bash
-npm run cli -- --help    # 公式 CLI（テンプレート管理・PDF 出力・ジョブ・PAT 認証対応）
-# エージェント向けコマンド: templates summary/outline（トークン効率の良い射影）、
-#   templates edit --ops（op ベース編集・自動スナップショット・--dry-run）、
+# MCP サーバー（ローカル stdio / 共有サーバー向け Streamable HTTP）
+npm run mcp:stdio        # Claude Desktop / Claude Code / Cursor 向け stdio 起動
+npm run mcp:http         # 共有サーバー向け Streamable HTTP 起動 (既定: http://127.0.0.1:3100/mcp)
+npm run test:mcp         # MCP 契約・HTTP 認証分離テスト実行
+
+# 公式 CLI（テンプレート管理・op 編集・視覚プレビュー・PDF/Excel 出力・スコープ付き PAT 対応）
+npm run cli -- --help
+# 主なエージェント向けコマンド: templates summary/outline（軽量投影）、
+#   templates edit --ops（サーバー原子的 PATCH /ops・自動スナップショット・--dry-run）、
 #   templates versions list/snapshot/restore（undo）、templates delete --yes、
-#   templates create/validate/thumbnail、evaluate、bindings resolve、schema list/infer、jobs cancel
+#   preview（実データ・バリアント適用済み画像）、pdf --variant、excel、
+#   documents list、products list、tenant get、tokens create --preset ai-edit|readonly|standard、
+#   evaluate、bindings resolve、schema list/infer、jobs cancel
 npm run build:samples    # サンプル帳票 6 種（請求書・継続ページ実演等）のテンプレート生成
 npm run seed:samples     # サンプル帳票をサーバへ投入（要バックエンド起動）
 ```
 
-詳細は [scripts/cli/README.md](scripts/cli/README.md) と [docs/setup.md](docs/setup.md) を参照。Claude Code 向けのチームスキル（CLI の使い方・op 編集の鉄則）は [.claude/skills/report-studio/](.claude/skills/report-studio/) にあります。
+詳細は [docs/ai-integration.md](docs/ai-integration.md)、[scripts/cli/README.md](scripts/cli/README.md)、[docs/setup.md](docs/setup.md) を参照。Claude Code 向けのチームスキルは [.claude/skills/report-studio/](.claude/skills/report-studio/) にあります。
 
 ## 環境変数
 
@@ -181,7 +191,12 @@ npm run seed:samples     # サンプル帳票をサーバへ投入（要バッ�
 | `OIDC_PROVIDER_NAME` | `Keycloak` | UI に表示する IdP 名 |
 | `OIDC_LINK_LOCAL_USERS` | `false` | `true` で、ローカルアカウントでログイン済みのユーザーがアカウント設定から自分の Keycloak アカウントを明示的に連携できる |
 | `AUTH_MODE` | `local`（`OIDC_ISSUER` 設定時は `both`） | 提供するログイン方式: `local`（ID/パスワードのみ）/ `oidc`（Keycloak のみ）/ `both`（併用）。`oidc`/`both` で `OIDC_*` が不足していると起動失敗。`keycloak` は `oidc` の別名 |
-| `WEBHOOK_SECRET_KEY` | （未設定） | Webhook シークレット暗号化キー（32 バイトの Base64、例: `openssl rand -base64 32`）。未設定時は平文保存 + 起動時警告 |
+| `WEBHOOK_SECRET_KEY` | （未設定） | Webhook シークレットおよび内蔵 AI API キーの暗号化キー（32 バイトの Base64、例: `openssl rand -base64 32`）。未設定時は平文保存 + 起動時警告 |
+| `AI_PROVIDER` | （未設定） | ブラウザ内蔵 AI チャットの LLM プロバイダ（`openai` / `anthropic` / `gemini` / `openai_compatible`）。管理画面「内蔵 AI 設定」からの保存が優先 |
+| `AI_API_KEY` | （未設定） | 内蔵 AI チャット用 API キー（`openai_compatible` でローカル Ollama 等を使う場合は省略可） |
+| `AI_MODEL` / `AI_BASE_URL` | プロバイダ既定値 / （未設定） | 内蔵 AI チャットのモデル名・カスタムエンドポイント URL（HTTPS または `localhost`/`.local`） |
+| `MAX_TEMPLATE_VERSIONS` | `50` | テンプレートあたりのバージョン履歴保持上限（超過時は古い世代から自動削除） |
+| `MCP_HOST` / `MCP_PORT` / `MCP_TIERS` | `127.0.0.1` / `3100` / `read,write` | Streamable HTTP MCP サーバー（`npm run mcp:http`）のバインド先・ポート・権限ティア |
 | `LOG_LEVEL` | `INFO` | ルートログレベル（`TRACE`/`DEBUG`/`INFO`/`WARN`/`ERROR`） |
 | `LOG_FORMAT` | （未設定） | `json` で 1 行 1 JSON の構造化ログ出力。未設定時は人間可読パターン |
 
@@ -197,26 +212,28 @@ npm run seed:samples     # サンプル帳票をサーバへ投入（要バッ�
 | [設計（デザイン）](docs/design.md) | フロントエンド/バックエンド設計・状態管理・要素システム・拡張手順 |
 | [運用可視性](docs/observability.md) | ヘルスチェック・メトリクス・ログ |
 | [OpenAPI 仕様](docs/openapi.yaml) | REST API の機械可読仕様（PAT/Bearer による外部利用の入口） |
-| [AI 連携ガイド](docs/ai-integration.md) | MCP サーバー（`stdio` / Streamable HTTP）・スコープ付き PAT・CLI 連携 |
+| [AI 連携ガイド](docs/ai-integration.md) | MCP サーバー（`stdio` / Streamable HTTP）・ブラウザ内蔵 AI チャット（BYOK）・スコープ付き PAT・CLI 連携 |
 
 ## プロジェクト構造
 
 ```
 report-studio/
 ├── src/                    # フロントエンド (React/TypeScript)
-│   ├── components/         # UI コンポーネント
+│   ├── components/         # UI コンポーネント（sidebar/AiChatPanel, admin/AiSettings 等）
 │   ├── elements/           # 要素タイプ別 Renderer/PropertiesPanel
 │   ├── store/              # Zustand ストアスライス
 │   ├── api/                # バックエンド API クライアント（reportApi.ts はドメイン別モジュールのバレル）
-│   └── lib/                # ユーティリティ (エクスポート・データバインディング等)
+│   └── lib/                # ユーティリティ (エクスポート・データバインディング・要素カタログ等)
 ├── server/                 # バックエンド (Java/Javalin)
-├── mcp/                    # MCP サーバー (stdio / Streamable HTTP)
 │   └── src/main/java/com/report/server/
 │       ├── auth/           # 認証・セッション管理（oidc/ に Keycloak 連携）
 │       ├── job/            # 非同期ジョブ・バッチ PDF
 │       ├── logging/        # ログ設定（LOG_FORMAT=json 等）
 │       ├── pdf/            # PDF レンダラ・フォント
-│       └── *.java          # コントローラ・リポジトリ・エンジン
+│       └── *.java          # コントローラ（Ops/Preview/AI/TokenScope 等）・リポジトリ・エンジン
+├── mcp/                    # MCP サーバー (ローカル stdio / 共有 Streamable HTTP)
+├── schemas/                # 共有 JSON Schema・element-types.json・element-catalog.json
+├── scripts/cli/            # 公式 CLI (report-studio.mjs)
 ├── docs/                   # ドキュメント
 └── CLAUDE.md               # Claude Code 向け開発ガイド
 ```
