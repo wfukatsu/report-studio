@@ -9,7 +9,7 @@ import { registerTemplateTools } from './tools/templates.mjs'
 import { registerOperationalTools } from './tools/operations.mjs'
 
 export const MCP_SERVER_NAME = 'report-studio'
-export const MCP_SERVER_VERSION = '1.1.1'
+export const MCP_SERVER_VERSION = '1.2.0'
 
 export function createReportStudioMcpServer({
   baseUrl = process.env.REPORT_STUDIO_URL || 'http://localhost:8080',
