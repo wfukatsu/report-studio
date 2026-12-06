@@ -8,9 +8,10 @@ import { ServerSettings } from '@/components/admin/ServerSettings'
 import { TenantSettings } from '@/components/admin/TenantSettings'
 import { DefaultStyleSettings } from '@/components/admin/DefaultStyleSettings'
 import { ApiTokenSettings } from '@/components/admin/ApiTokenSettings'
+import { AiSettings } from '@/components/admin/AiSettings'
 import { TemplateManagementTab } from '@/components/tabs/TemplateManagementTab'
 
-type AdminSection = 'users' | 'server' | 'tenant' | 'style' | 'tokens' | 'templates'
+type AdminSection = 'users' | 'server' | 'tenant' | 'style' | 'tokens' | 'ai' | 'templates'
 
 interface SectionEntry {
   readonly id: AdminSection
@@ -25,6 +26,7 @@ const SECTIONS: SectionEntry[] = [
   { id: 'tenant',    labelKey: 'tabs.adminTab.sectionTenant',    component: TenantSettings },
   { id: 'style',     labelKey: 'tabs.adminTab.sectionStyle',     component: DefaultStyleSettings },
   { id: 'tokens',    labelKey: 'tabs.adminTab.sectionTokens',    component: ApiTokenSettings },
+  { id: 'ai',        labelKey: 'tabs.adminTab.sectionAi',        component: AiSettings },
   { id: 'templates', labelKey: 'tabs.adminTab.sectionTemplates', component: TemplateManagementTab, fullWidth: true },
 ]
 

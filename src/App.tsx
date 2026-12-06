@@ -24,6 +24,7 @@ import { PageSettingsPanel } from '@/components/sidebar/PageSettingsPanel'
 import { TemplateSelectionModal } from '@/components/modals/TemplateSelectionModal'
 import { LayersPanel } from '@/components/sidebar/LayersPanel'
 import { VersionHistoryPanel } from '@/components/sidebar/VersionHistoryPanel'
+import { AiChatPanel } from '@/components/sidebar/AiChatPanel'
 import { SubmitResponseModal } from '@/components/modals/SubmitResponseModal'
 import { LivePreviewPanel } from '@/components/preview/PreviewModal'
 import { PreviewPane } from '@/components/canvas/PreviewPane'
@@ -36,7 +37,7 @@ import { saveReport } from '@/api/reportApi'
 import { ChevronLeft, ChevronRight, LayoutTemplate, Layers, BookOpen, Database } from 'lucide-react'
 
 type LeftTab = 'elements' | 'pages' | 'layers' | 'schema'
-type RightTab = 'properties' | 'versions' | 'page'
+type RightTab = 'properties' | 'ai' | 'versions' | 'page'
 
 const LEFT_TABS = [
   { id: 'elements', labelKey: 'app.tabs.elements', icon: <LayoutTemplate className="w-3.5 h-3.5" /> },
@@ -47,6 +48,7 @@ const LEFT_TABS = [
 
 const RIGHT_TABS = [
   { id: 'properties', labelKey: 'app.tabs.properties' },
+  { id: 'ai', labelKey: 'app.tabs.ai' },
   { id: 'versions', labelKey: 'app.tabs.versions' },
   { id: 'page', labelKey: 'app.tabs.page' },
 ] as const satisfies readonly { id: RightTab; labelKey: ParseKeys<'core'> }[]
@@ -583,6 +585,7 @@ export default function App() {
                 className="flex-1 overflow-y-auto"
               >
                 {rightTab === 'properties' && <PropertiesPanel />}
+                {rightTab === 'ai' && <AiChatPanel />}
                 {rightTab === 'versions' && <VersionHistoryPanel />}
                 {rightTab === 'page' && <PageSettingsPanel onTemplateChange={() => openTemplateModal('change')} />}
               </div>

@@ -63,6 +63,7 @@ export type HistorySlice = Pick<StoreState,
   | 'undo'
   | 'redo'
   | 'pushHistory'
+  | 'applyAiDefinition'
 >
 
 function reconcileSelectionAfterRestore(s: StoreState) {
@@ -107,6 +108,22 @@ export const createHistorySlice: StateCreator<
       s.history = castDraft(result.history)
       s.historyIndex = result.historyIndex
     })
+  },
+
+  applyAiDefinition: (nextDef) => {
+    clearHistoryTimer()
+    set((s) => {
+      const cloned = structuredClone(nextDef)
+      s.definition.pages = castDraft(cloned.pages)
+      if (cloned.metadata !== undefined) s.definition.metadata = cloned.metadata
+      if (cloned.schema !== undefined) s.definition.schema = cloned.schema
+      if (cloned.calculationRules !== undefined) s.definition.calculationRules = cloned.calculationRules
+      if (cloned.validationRules !== undefined) s.definition.validationRules = cloned.validationRules
+      if (cloned.outputVariants !== undefined) s.definition.outputVariants = cloned.outputVariants
+      if (cloned.pageSettings !== undefined) s.definition.pageSettings = castDraft(cloned.pageSettings)
+      reconcileSelectionAfterRestore(s)
+    })
+    get().pushHistory()
   },
 
   undo: () => {

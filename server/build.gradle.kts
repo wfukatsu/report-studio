@@ -95,6 +95,7 @@ tasks.processResources {
         include(
             "report-definition-limits.json",
             "element-types.json",
+            "element-catalog.json",
             "shared-constants.json",
         )
     }

@@ -270,6 +270,8 @@ export interface HistorySliceActionTypes {
   undo: () => void
   redo: () => void
   pushHistory: () => void
+  /** Apply a server-validated AI preview definition and record an undoable history step. */
+  applyAiDefinition: (nextDef: ReportDefinition) => void
 }
 
 /** ── UI actions ── */

@@ -1,5 +1,24 @@
 {
   "admin": {
+    "aiSettings": {
+      "apiKeyConfigured": "設定済み（暗号化保存）",
+      "apiKeyKeepPlaceholder": "変更しない場合は空のままにしてください",
+      "apiKeyLabel": "API キー",
+      "apiKeyPlaceholder": "sk-...",
+      "baseUrlLabel": "ベース URL",
+      "baseUrlOptional": "省略可（カスタムゲートウェイ利用時）",
+      "clearApiKey": "保存済みの API キーを削除する",
+      "description": "ブラウザエディタ内蔵の AI チャットで使用する LLM プロバイダ（BYOK）を設定します。API キーは暗号化して保存され、ブラウザへは返却されません。環境変数（AI_PROVIDER / AI_API_KEY / AI_MODEL）での設定にも対応しています。",
+      "enabledBadge": "有効",
+      "fetchFailed": "AI 設定の取得に失敗しました",
+      "modelLabel": "モデル名",
+      "providerCompatible": "OpenAI 互換（Ollama / vLLM / LiteLLM 等）",
+      "providerLabel": "プロバイダ",
+      "save": "保存",
+      "saved": "AI 設定を保存しました",
+      "saveFailed": "AI 設定の保存に失敗しました",
+      "title": "内蔵 AI 設定 (BYOK)"
+    },
     "apiTokenSettings": {
       "close": "閉じる",
       "colActions": "操作",
@@ -675,6 +694,33 @@
     "roleMaster": "マスター"
   },
   "sidebar": {
+    "aiChat": {
+      "appliedBadge": "適用済み",
+      "appliedToast": "変更をキャンバスに適用しました（Ctrl+Z で元に戻せます）",
+      "apply": "キャンバスに適用",
+      "backendRequired": "内蔵 AI チャットを利用するにはバックエンドに接続してください。",
+      "clear": "履歴をクリア",
+      "contextPage": "ページ {{page}}",
+      "contextSelected": "選択中 {{count}} 件",
+      "diffHeading": "変更プレビュー（{{count}} 件）",
+      "dismiss": "却下",
+      "dismissedBadge": "却下済み",
+      "examplesLabel": "指示例",
+      "inputPlaceholder": "AI にレイアウト編集を指示...",
+      "notConfiguredHint": "管理タブ「内蔵 AI 設定」またはサーバー環境変数（AI_PROVIDER / AI_API_KEY）で LLM プロバイダを設定してください。",
+      "notConfiguredTitle": "AI プロバイダが未設定です",
+      "send": "送信",
+      "sendFailed": "AI リクエストに失敗しました",
+      "suggestionAddPageNumber": "右下にページ番号を追加して",
+      "suggestionAlignRight": "選択中の要素を右揃えにして",
+      "suggestionBoldCenter": "タイトルを中央揃え・太字にして",
+      "thinking": "変更案を作成しています...",
+      "title": "AI アシスタント",
+      "undo": "元に戻す",
+      "undoneToast": "AI の変更を元に戻しました",
+      "validationFailed": "検証エラーのため適用できません",
+      "welcome": "自然言語で帳票の編集を指示できます。変更案はプレビュー確認後に適用でき、いつでも元に戻せます。"
+    },
     "bindingPanel": {
       "arrayPreview": "[{{n}} 件]",
       "jsonSyntaxError": "JSON 構文エラー",
@@ -1143,6 +1189,7 @@
       "navLabel": "管理セクション",
       "notConnectedHint": "以下のコマンドでバックエンドを起動してください:",
       "notConnectedTitle": "バックエンドに接続されていません",
+      "sectionAi": "内蔵 AI 設定",
       "sectionServer": "サーバー設定",
       "sectionStyle": "デフォルトスタイル",
       "sectionTemplates": "テンプレート",

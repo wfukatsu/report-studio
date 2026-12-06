@@ -143,6 +143,30 @@ npm run cli -- excel <id> --data sample.json --out /tmp/out.xlsx
 
 ---
 
+## 7. ブラウザエディタ内蔵 AI チャット（Phase 4 / BYOK）
+
+デザイナー画面右サイドバーの **AI** タブから、自然言語で帳票レイアウト・スタイル・ルールを直接編集できます。
+
+### 設定方法（BYOK: Bring Your Own Key）
+以下のいずれかで LLM プロバイダ（OpenAI / Anthropic / Google Gemini / OpenAI 互換ゲートウェイ・Ollama）を設定します:
+
+1. **管理画面 UI**: 管理タブ → **内蔵 AI 設定** からプロバイダ・モデル・API キーを保存（API キーは `SecretCrypto` により暗号化保存され、ブラウザへは返却されません）
+2. **環境変数**:
+   ```bash
+   export AI_PROVIDER=openai            # openai | anthropic | gemini | openai_compatible
+   export AI_API_KEY=sk-xxxxxxxx
+   export AI_MODEL=gpt-4.1-mini         # 任意（プロバイダごとの既定値あり）
+   export AI_BASE_URL=http://localhost:11434  # openai_compatible 利用時
+   ```
+
+### 編集フローと安全性
+- 現在の編集中定義（未保存ドラフト含む）・表示中ページ・選択中要素 ID が自動でコンテキスト注入されます。
+- 生成された `ops[]` はサーバー側 `TemplateOpsApplier` で 4 不変条件＋構造検証を通したうえで **変更プレビューカード** として提示されます（不変条件違反時は 1 回自動で自己修復リトライ）。
+- **「キャンバスに適用」** を押すと Zustand の履歴スタックへ記録されるため、カード上の **「元に戻す」** または `Ctrl+Z` / `Cmd+Z` で即座に Undo 可能です。
+- テンプレート削除や DB 行変更などの破壊的操作はチャット経路では一切実行できません。
+
+---
+
 ## 関連ドキュメント
 
 - 設計書（Phase 1〜3 および将来の Phase 4 ブラウザエディタ内蔵 AI チャット設計）: [docs/plans/2026-12-05-feat-ai-operability-design.md](plans/2026-12-05-feat-ai-operability-design.md)

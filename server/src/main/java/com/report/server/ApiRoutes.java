@@ -320,6 +320,9 @@ public final class ApiRoutes {
         // Public liveness stays on /api/v1/health and /api/v2/health.
         config.routes.get("/api/v1/admin/health", w.healthCtrl::detailed);
         config.routes.get("/api/v1/admin/metrics", w.healthCtrl::metrics);
+        // Built-in AI provider BYOK configuration (admin only)
+        config.routes.get("/api/v1/admin/ai-config", w.aiConfigCtrl::getAdminConfig);
+        config.routes.put("/api/v1/admin/ai-config", w.aiConfigCtrl::putAdminConfig);
     }
 
     private static void registerBindingTreeRoutes(JavalinConfig config, AppWiring w) {
@@ -392,6 +395,9 @@ public final class ApiRoutes {
         config.routes.patch("/api/v2/templates/{id}/ops", w.templateOpsCtrl::patchOps);
         config.routes.post(
                 "/api/v2/templates/{id}/render-preview", w.renderPreviewCtrl::renderPreview);
+        // Phase 4: browser editor built-in AI assistant
+        config.routes.get("/api/v2/ai/status", w.aiConfigCtrl::getStatus);
+        config.routes.post("/api/v2/ai/chat", w.aiChatCtrl::chat);
 
         // V2 template PDF generation
         config.routes.post("/api/v2/templates/{id}/pdf", w.pdfCtrl::generate);
