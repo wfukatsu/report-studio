@@ -62,7 +62,7 @@
     "i18next-browser-languagedetector": "^8.3.1",
     "immer": "^11.2.14",
     "jspdf": "^4.2.1",
-    "lucide-react": "^1.86.0",
+    "lucide-react": "^1.87.0",
     "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
     "react-barcode": "^1.6.1",
