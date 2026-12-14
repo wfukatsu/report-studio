@@ -33,7 +33,7 @@ dependencies {
     implementation("com.scalar-labs:scalardb:3.20.2")
 
     // SQLite JDBC (ScalarDB storage backend)
-    implementation("org.xerial:sqlite-jdbc:3.54.1.0")
+    implementation("org.xerial:sqlite-jdbc:3.55.0.0")
 
     // PDF generation
     implementation("org.apache.pdfbox:pdfbox:3.0.8")
@@ -47,7 +47,7 @@ dependencies {
 
     // OIDC (#499): JWS/JWT verification + cached remote JWKS for Keycloak ID / access tokens.
     // Discovery and the code exchange use java.net.http + Jackson (no OAuth SDK needed).
-    implementation("com.nimbusds:nimbus-jose-jwt:10.11")
+    implementation("com.nimbusds:nimbus-jose-jwt:10.11.1")
 
     // RE2J — linear-time regex engine (ReDoS-safe pattern validation)
     implementation("com.google.re2j:re2j:1.9")
